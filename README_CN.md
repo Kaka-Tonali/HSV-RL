@@ -1,18 +1,18 @@
-# New-HSV-RL 中文使用说明
+# HSV-RL 中文使用说明
 
-`New-HSV-RL` 是一个自包含的高超声速飞行器控制分配仿真框架。当前版本主要包含两条流程：
+`HSV-RL` 是一个自包含的高超声速飞行器控制分配仿真框架。当前版本主要包含两条流程：
 
 - 普通滑模控制器 + 控制分配仿真。
 - PPO 非端到端强化学习：PPO 调整滑模控制器参数，再由控制分配器输出舵偏。
 
-旧仓库根目录中的 `HSV/`、`PPO_SMC_CA/` 等代码只作为迁移参考；新框架运行时代码位于 `New-HSV-RL/src/hsv_rl/`。
+旧仓库根目录中的 `HSV/`、`PPO_SMC_CA/` 等代码只作为迁移参考；新框架运行时代码位于 `HSV-RL/src/hsv_rl/`。
 
 ## 1. 进入项目目录
 
-所有命令建议在 `New-HSV-RL` 目录下执行：
+所有命令建议在 `HSV-RL` 目录下执行：
 
 ```powershell
-cd E:\Simulation\HSV_RL\New-HSV-RL
+cd E:\Simulation\HSV_RL\HSV-RL
 ```
 
 如果你使用已有的 conda 环境，例如 `RL_env`：
@@ -50,7 +50,7 @@ pip install -e .
 ## 3. 目录结构
 
 ```text
-New-HSV-RL/
+HSV-RL/
   src/hsv_rl/
     core/          状态、参数、指令、单位
     physics/       大气、气动、动力学
@@ -120,7 +120,7 @@ paths:
 以上默认配置会把结果保存到：
 
 ```text
-New-HSV-RL/results/allocation_sim/default/
+HSV-RL/results/allocation_sim/default/
   trajectory.csv
   summary.csv
   figures/
@@ -227,7 +227,7 @@ training:
 训练默认输出到：
 
 ```text
-New-HSV-RL/results/ppo_allocation/default/
+HSV-RL/results/ppo_allocation/default/
   training_data.csv
   training_summary.csv
   abnormal_episodes/
@@ -236,7 +236,7 @@ New-HSV-RL/results/ppo_allocation/default/
 模型默认保存到：
 
 ```text
-New-HSV-RL/models/ppo_allocation/default/
+HSV-RL/models/ppo_allocation/default/
   actor.pt
   critic.pt
   best_actor.pt
@@ -278,8 +278,8 @@ training:
 结果会保存到：
 
 ```text
-results/ppo_allocation/smoke/
-models/ppo_allocation/smoke/
+HSV-RL/results/ppo_allocation/smoke/
+HSV-RL/models/ppo_allocation/smoke/
 ```
 
 ## 7. 运行 PPO 评估
@@ -293,13 +293,13 @@ python main_rl_ca.py --config_path experiments/configs/ppo_allocation_eval.yaml
 默认会从这里加载模型：
 
 ```text
-models/ppo_allocation/default/
+HSV-RL/models/ppo_allocation/default/
 ```
 
 评估结果保存到：
 
 ```text
-evaluation/ppo_allocation/default/
+HSV-RL/evaluation/ppo_allocation/default/
   evaluation_summary.csv
   detailed_trajectory.csv
 ```
@@ -319,13 +319,13 @@ paths:
 这样评估会从：
 
 ```text
-models/ppo_allocation/smoke/
+HSV-RL/models/ppo_allocation/smoke/
 ```
 
 加载模型，并把评估结果保存到：
 
 ```text
-evaluation/ppo_allocation/smoke/
+HSV-RL/evaluation/ppo_allocation/smoke/
 ```
 
 ## 8. 训练 + 评估一条命令完成
@@ -387,9 +387,9 @@ paths:
 这样模型、训练结果和评估结果会分别进入：
 
 ```text
-models/ppo_allocation/ppo_test_500ep/
-results/ppo_allocation/ppo_test_500ep/
-evaluation/ppo_allocation/ppo_test_500ep/
+HSV-RL/models/ppo_allocation/ppo_test_500ep/
+HSV-RL/results/ppo_allocation/ppo_test_500ep/
+HSV-RL/evaluation/ppo_allocation/ppo_test_500ep/
 ```
 
 ## 10. 测试
@@ -418,10 +418,10 @@ pip install pytest
 
 ### 运行时提示找不到 `hsv_rl`
 
-请确认你在 `New-HSV-RL` 目录下运行命令：
+请确认你在 `HSV-RL` 目录下运行命令：
 
 ```powershell
-cd E:\Simulation\HSV_RL\New-HSV-RL
+cd E:\Simulation\HSV_RL\HSV-RL
 python main_CA.py --config_path experiments/configs/smc_allocation.yaml
 ```
 
@@ -452,14 +452,3 @@ paths:
 
 评估配置也必须使用同一个 `run_name`，否则会去错误目录找模型。
 
-### 结果目录没有出现在 git status 里
-
-这是正常的。`New-HSV-RL/.gitignore` 会忽略：
-
-```text
-results/
-evaluation/
-models/
-```
-
-这些目录是运行产物，不建议提交到代码仓库。

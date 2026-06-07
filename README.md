@@ -1,4 +1,4 @@
-# New-HSV-RL
+# HSV-RL
 
 Self-contained refactor of the HSV control-allocation simulation and PPO parameter-adaptation workflow.
 
