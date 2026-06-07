@@ -1,0 +1,21 @@
+time:
+  dynamics_dt: 0.001
+  control_dt: 0.005
+  rl_dt: 0.05
+  duration: 30.0
+control:
+  delta_limit_deg: 30.0
+  alpha_ref_deg: 8.0
+  beta_ref_deg: 0.0
+  mu_ref_deg: 4.0
+vehicle:
+  velocity: 5000.0
+  altitude: 45000.0
+  alpha0_deg: 2.0
+  beta0_deg: 1.0
+  mu0_deg: 1.0
+paths:
+  results_dir: results/allocation_sim
+  run_name: default
+save_figures: true
+verbose: true

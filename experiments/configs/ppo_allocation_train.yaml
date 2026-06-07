@@ -1,0 +1,11 @@
+mode: train
+paths:
+  run_name: default
+training:
+  num_episodes: 12000
+  max_rl_steps: 200
+  rollout_steps: 4096
+  batch_size: 256
+  hidden_dim: 256
+  entropy_coef: 0.005
+verbose: true

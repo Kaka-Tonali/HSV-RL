@@ -1,0 +1,10 @@
+mode: both
+paths:
+  run_name: default
+training:
+  num_episodes: 12000
+  max_rl_steps: 200
+evaluation:
+  num_episodes: 10
+  max_rl_steps: 200
+verbose: true

@@ -1,0 +1,9 @@
+time:
+  dynamics_dt: 0.001
+  control_dt: 0.005
+  rl_dt: 0.05
+  duration: 0.05
+paths:
+  results_dir: results/allocation_sim
+  run_name: smoke
+verbose: false

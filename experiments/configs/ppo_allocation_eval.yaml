@@ -1,0 +1,8 @@
+mode: evaluate
+paths:
+  run_name: default
+evaluation:
+  num_episodes: 10
+  max_rl_steps: 200
+  deterministic: true
+verbose: true
