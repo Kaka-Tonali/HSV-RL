@@ -16,11 +16,7 @@ if str(SRC_ROOT) not in sys.path:
 from hsv_rl.rl.evaluator import PPOEvaluationConfig, evaluate_ppo_allocation
 from hsv_rl.rl.trainer import PPOTrainingConfig, train_ppo_allocation
 
-try:
-    import draccus
-except ImportError:  # pragma: no cover
-    draccus = None
-
+import draccus
 
 @dataclass
 class TrainingConfig:

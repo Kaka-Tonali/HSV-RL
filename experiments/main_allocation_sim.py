@@ -10,10 +10,7 @@ if str(SRC_ROOT) not in sys.path:
 from hsv_rl.simulation.config import ControlConfig, ExperimentPaths, SimulationConfig, TimeConfig, VehicleConfig
 from hsv_rl.simulation.runner import SimulationRunner
 
-try:
-    import draccus
-except ImportError:  # pragma: no cover - exercised only when draccus is absent
-    draccus = None
+import draccus
 
 
 @dataclass
