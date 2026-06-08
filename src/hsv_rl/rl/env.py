@@ -120,14 +120,31 @@ class ControlAllocationEnv:
     def _deterministic_scenario(self) -> tuple[float, float, float, float, float, float]:
         return (8.0, 0.0, 4.0, 0.0, 1.0, 0.0)
 
+    @staticmethod
+    def _sample_initial_with_bounded_delta(
+        target_deg: float,
+        min_delta_deg: float,
+        max_delta_deg: float,
+        lower_bound_deg: float,
+        upper_bound_deg: float,
+    ) -> float:
+        delta_deg = float(np.random.uniform(min_delta_deg, max_delta_deg))
+        signs = np.asarray([-1.0, 1.0], dtype=np.float64)
+        np.random.shuffle(signs)
+        for sign in signs:
+            candidate = target_deg + float(sign) * delta_deg
+            if lower_bound_deg <= candidate <= upper_bound_deg:
+                return float(candidate)
+        return float(np.clip(target_deg + float(signs[0]) * delta_deg, lower_bound_deg, upper_bound_deg))
+
     def _generate_random_scenario(self, episode_index: int) -> tuple[float, float, float, float, float, float]:
         del episode_index
-        alpha_ref = float(np.random.uniform(6.0, 10.0))
+        alpha_ref = float(np.random.uniform(6.0, 9.0))
         beta_ref = 0.0
-        mu_ref = float(np.random.uniform(-4.0, 5.0))
-        alpha0 = float(np.clip(alpha_ref + np.random.uniform(-6.0, 4.0), -2.0, 12.0))
+        mu_ref = float(np.random.uniform(5.0, 6.0))
+        alpha0 = float(np.random.uniform(0.0, 3.0))
         beta0 = float(np.random.uniform(-2.0, 2.0))
-        mu0 = float(np.clip(mu_ref + np.random.uniform(-5.0, 5.0), -8.0, 8.0))
+        mu0 = float(np.random.uniform(0.0, 2.0))
         return alpha_ref, beta_ref, mu_ref, alpha0, beta0, mu0
 
     def _sample_parameter_state(self) -> dict[str, float]:

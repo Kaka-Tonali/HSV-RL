@@ -24,3 +24,16 @@ def test_env_reset_and_step_keep_20_by_5_contract(tmp_path):
     assert isinstance(float(reward), float)
     assert isinstance(done, bool)
     assert env.last_action.shape == (5,)
+
+
+def test_random_scenario_limits_initial_target_attitude_delta(tmp_path):
+    env = ControlAllocationEnv(max_rl_steps=1, results_dir=str(tmp_path), save_abnormal_episodes=False)
+
+    for episode in range(200):
+        alpha_ref, beta_ref, mu_ref, alpha0, beta0, mu0 = env._generate_random_scenario(episode)
+        assert 6.0 <= alpha_ref < 9.0
+        assert beta_ref == 0.0
+        assert 5.0 <= mu_ref < 6.0
+        assert 0.0 <= alpha0 < 3.0
+        assert -2.0 <= beta0 < 2.0
+        assert 0.0 <= mu0 < 2.0
