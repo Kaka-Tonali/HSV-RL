@@ -64,6 +64,44 @@ class SimulationStepper:
             done_reason=stop_reason or "",
         )
 
+    def direct_surface_step(
+        self,
+        vehicle_state: VehicleState,
+        controller_state: ControllerState,
+        deltas_rad: np.ndarray,
+    ) -> StepResult:
+        try:
+            deltas = np.asarray(deltas_rad, dtype=np.float64).reshape(3)
+            deltas = np.clip(deltas, -self.allocator.delta_limit_rad, self.allocator.delta_limit_rad)
+            actual_moment = self.allocator.calculate_actual_moment(
+                vehicle_state.Ma,
+                vehicle_state.Alpha,
+                vehicle_state.Beta,
+                deltas,
+                vehicle_state.V,
+                vehicle_state.p,
+                vehicle_state.q,
+                vehicle_state.r,
+                vehicle_state.rho,
+            )
+            controller_state.current_deltas_rad = deltas
+            controller_state.delta_e_deg, controller_state.delta_a_deg, controller_state.delta_r_deg = np.rad2deg(deltas)
+            controller_state.M_c = np.asarray(actual_moment, dtype=np.float64).reshape(3, 1)
+            controller_state.Err = np.zeros((3, 2), dtype=np.float64)
+            controller_state.Err[:, 1] = actual_moment
+            for _ in range(self.vehicle_updates_per_control_step):
+                vehicle_state = step_dynamics(vehicle_state, controller_state, self.vehicle_params, self.dynamics_dt)
+        except (np.linalg.LinAlgError, ValueError, FloatingPointError, OverflowError):
+            return StepResult(vehicle_state, controller_state, done=True, done_reason="numerical_stop")
+
+        stop_reason = self.stop_reason(vehicle_state, controller_state)
+        return StepResult(
+            vehicle_state=vehicle_state,
+            controller_state=controller_state,
+            done=stop_reason is not None,
+            done_reason=stop_reason or "",
+        )
+
     @staticmethod
     def stop_reason(vehicle_state: VehicleState, controller_state: ControllerState) -> str | None:
         arrays = [

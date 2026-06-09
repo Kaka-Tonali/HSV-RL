@@ -11,19 +11,19 @@
 
 所有命令建议在 `HSV-RL` 目录下执行：
 
-```powershell
+```shell
 cd E:\Simulation\HSV_RL\HSV-RL
 ```
 
 如果你使用已有的 conda 环境，例如 `RL_env`：
 
-```powershell
+```shell
 conda activate RL_env
 ```
 
 也可以直接用：
 
-```powershell
+```shell
 conda run -n RL_env python main_CA.py --config_path experiments/configs/smc_allocation.yaml
 ```
 
@@ -41,7 +41,7 @@ conda run -n RL_env python main_CA.py --config_path experiments/configs/smc_allo
 
 项目已提供 `pyproject.toml`。如果需要安装为可编辑包：
 
-```powershell
+```shell
 pip install -e .
 ```
 
@@ -72,7 +72,7 @@ HSV-RL/
 
 普通仿真入口是：
 
-```powershell
+```shell
 python main_CA.py --config_path experiments/configs/smc_allocation.yaml
 ```
 
@@ -175,7 +175,7 @@ results/allocation_sim/my_test_001/
 
 如果只是想快速确认普通仿真能跑，不想跑完整 30 秒，可以运行：
 
-```powershell
+```shell
 python main_CA.py --config_path experiments/configs/smc_allocation_smoke.yaml
 ```
 
@@ -189,7 +189,7 @@ results/allocation_sim/smoke/
 
 PPO 入口是：
 
-```powershell
+```shell
 python main_rl_ca.py --config_path experiments/configs/ppo_allocation_train.yaml
 ```
 
@@ -257,7 +257,7 @@ HSV-RL/models/ppo_allocation/default/
 
 如果只是想确认 PPO 训练链路能跑通，不要直接跑 12000 个 episode。先运行 smoke 配置：
 
-```powershell
+```shell
 python main_rl_ca.py --config_path experiments/configs/ppo_allocation_smoke.yaml
 ```
 
@@ -286,7 +286,7 @@ HSV-RL/models/ppo_allocation/smoke/
 
 如果已有模型，可以运行：
 
-```powershell
+```shell
 python main_rl_ca.py --config_path experiments/configs/ppo_allocation_eval.yaml
 ```
 
@@ -332,7 +332,7 @@ HSV-RL/evaluation/ppo_allocation/smoke/
 
 使用：
 
-```powershell
+```shell
 python main_rl_ca.py --config_path experiments/configs/ppo_allocation_both.yaml
 ```
 
@@ -396,7 +396,7 @@ HSV-RL/evaluation/ppo_allocation/ppo_test_500ep/
 
 如果安装了 `pytest`：
 
-```powershell
+```shell
 python -m pytest
 ```
 
@@ -410,7 +410,7 @@ python -m pytest
 
 如果当前环境没有 `pytest`，可以先安装：
 
-```powershell
+```shell
 pip install pytest
 ```
 
@@ -420,14 +420,14 @@ pip install pytest
 
 请确认你在 `HSV-RL` 目录下运行命令：
 
-```powershell
+```shell
 cd E:\Simulation\HSV_RL\HSV-RL
 python main_CA.py --config_path experiments/configs/smc_allocation.yaml
 ```
 
 或者先安装为可编辑包：
 
-```powershell
+```shell
 pip install -e .
 ```
 
@@ -435,7 +435,7 @@ pip install -e .
 
 完整配置默认是 `12000` 个 episode。第一次验证时建议先运行：
 
-```powershell
+```shell
 python main_rl_ca.py --config_path experiments/configs/ppo_allocation_smoke.yaml
 ```
 
@@ -451,3 +451,162 @@ paths:
 ```
 
 评估配置也必须使用同一个 `run_name`，否则会去错误目录找模型。
+
+## 12. 端到端 SAC 舵偏角强化学习
+
+新框架中已经增加了一条端到端 SAC 分支。它和 PPO 控制分配分支并行存在，不会改变原来的 PPO 参数调节环境。
+
+### SAC 端到端链路
+
+SAC 策略直接输出 3 维归一化动作：
+
+```text
+[delta_e, delta_a, delta_r]
+```
+
+环境会把动作映射到实际舵偏角范围：
+
+```text
+[-30 deg, 30 deg]
+```
+
+随后仿真器不再经过滑模控制器和“期望力矩到舵偏角”的分配步骤，而是直接使用舵偏角计算实际力矩，再推进原来的非线性飞行器动力学。
+
+相关代码位置：
+
+- `src/hsv_rl/rl/direct_env.py`：端到端舵偏角环境 `DirectSurfaceControlEnv`
+- `src/hsv_rl/rl/sac_agent.py`：纯 PyTorch SAC，包括 replay buffer、tanh Gaussian actor、双 Q critic、target critic 和自动温度系数
+- `src/hsv_rl/rl/sac_trainer.py`：SAC 训练循环和 CSV 输出
+- `src/hsv_rl/rl/sac_evaluator.py`：SAC 评估流程，并记录 SMC baseline 对比指标
+- `experiments/main_sac_direct.py`：SAC 实验入口
+- `main_sac_direct.py`：项目根目录下的薄入口
+
+### SAC 配置文件
+
+当前提供了这些配置：
+
+```text
+experiments/configs/sac_direct_smoke.yaml
+experiments/configs/sac_direct_stage1.yaml
+experiments/configs/sac_direct_stage2.yaml
+experiments/configs/sac_direct_eval.yaml
+experiments/configs/sac_direct_both.yaml
+```
+
+快速 smoke test：
+
+```shell
+python main_sac_direct.py --config_path experiments/configs/sac_direct_smoke.yaml
+```
+
+运行 stage1 训练：
+
+```shell
+python main_sac_direct.py --config_path experiments/configs/sac_direct_stage1.yaml
+```
+
+运行评估：
+
+```shell
+python main_sac_direct.py --config_path experiments/configs/sac_direct_eval.yaml
+```
+
+如果使用 conda 环境，也可以写成：
+
+```shell
+conda run -n RL_env python main_sac_direct.py --config_path experiments/configs/sac_direct_smoke.yaml
+```
+
+### SAC 训练 stage
+
+端到端 SAC 目前支持 3 种训练场景模式：
+
+```text
+fixed
+stage1
+stage2
+```
+
+`fixed` 用于最小链路验证：
+
+- 参考指令固定
+- 初始状态固定
+- 主要用于 smoke test 和排查框架问题
+
+`stage1` 是这次 500 轮训练使用的模式：
+
+- 参考指令固定：`Alpha_Ref = 8 deg`，`Beta_Ref = 0 deg`，`Mu_Ref = 4 deg`
+- 初始姿态随机：`alpha0` 在 `0 ~ 2 deg`，`beta0` 在 `-1 ~ 1 deg`，`mu0` 在 `0 ~ 1.5 deg`
+- 也就是固定目标 + 随机初始扰动
+
+`stage2` 更接近泛化训练：
+
+- 参考指令随机：`Alpha_Ref` 在 `6 ~ 9 deg`，`Beta_Ref = 0 deg`，`Mu_Ref` 在 `5 ~ 6 deg`
+- 初始姿态随机：`alpha0` 在 `0 ~ 3 deg`，`beta0` 在 `-2 ~ 2 deg`，`mu0` 在 `0 ~ 2 deg`
+
+### SAC 结果保存位置
+
+默认目录结构如下：
+
+```text
+models/sac_direct/<run_name>/
+results/sac_direct/<run_name>/
+evaluation/sac_direct/<run_name>/
+```
+
+例如这次 500 轮 stage1 训练保存到了：
+
+```text
+models/sac_direct/stage1_500/
+results/sac_direct/stage1_500/
+evaluation/sac_direct/stage1_500_fixed/
+evaluation/sac_direct/stage1_500_random/
+```
+
+其中：
+
+- `training_data.csv`：每个 episode 的 reward、success、done_reason、tracking IAE、baseline IAE、舵面饱和率等
+- `training_summary.csv`：训练汇总指标
+- `evaluation_summary.csv`：评估汇总指标
+- `detailed_trajectory.csv`：最后一个评估 episode 的详细轨迹
+
+### 500 轮 stage1 训练结果
+
+本次测试使用 `stage1` 场景训练 500 个 episode，输出目录为：
+
+```text
+results/sac_direct/stage1_500/
+models/sac_direct/stage1_500/
+```
+
+训练用时约 `667 s`，总交互步数为 `30035`。
+
+训练摘要：
+
+```text
+episodes: 500
+mean_reward_last_100: -87.45
+success_rate_last_100: 100%
+divergence_rate_last_100: 0%
+saturation_rate_last_100: 2.02%
+abnormal_episodes: 125
+```
+
+从训练过程看，收敛趋势非常明显：
+
+```text
+前 50 回合：success = 0%，divergence = 100%，主要是随机探索导致 state_limit
+50 ~ 100 回合：success = 14%，divergence = 66%
+100 ~ 200 回合：success = 55%，divergence = 14%
+最后 100 回合：success = 100%，divergence = 0%
+最后 50 回合：success = 100%，divergence = 0%
+```
+
+最后 100 回合中，SAC 的平均 `tracking_iae` 约为 `0.663`，同场景 SMC baseline 约为 `0.911`。
+
+评估结果：
+
+- 固定场景 10 回合：`success_rate = 100%`，`divergence_rate = 0%`，相对 SMC baseline 的 IAE 改善约 `27.7%`
+- stage1 随机场景 20 回合：`success_rate = 100%`，`divergence_rate = 0%`，相对 SMC baseline 的 IAE 改善约 `28.8%`
+
+因此当前结论是：端到端 SAC 框架已经跑通，并且在 stage1 场景下存在非常明显的收敛趋势；后续进入 stage2 前，建议先降低 warmup 阶段随机动作幅度，或者增大 `action_smoothing`，以减少早期 `state_limit`。

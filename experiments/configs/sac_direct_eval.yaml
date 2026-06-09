@@ -1,0 +1,10 @@
+mode: evaluate
+paths:
+  run_name: stage2
+evaluation:
+  num_episodes: 10
+  max_rl_steps: 200
+  scenario_mode: stage2
+  hidden_dim: 256
+verbose: true
+seed: 1

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from hsv_rl.rl.direct_env import DirectSurfaceControlEnv
 from hsv_rl.rl.env import ControlAllocationEnv
 from hsv_rl.rl.parameter_adapter import ParameterAdapter
 
@@ -24,6 +25,29 @@ def test_env_reset_and_step_keep_20_by_5_contract(tmp_path):
     assert isinstance(float(reward), float)
     assert isinstance(done, bool)
     assert env.last_action.shape == (5,)
+
+
+def test_direct_surface_env_step_info_and_limits(tmp_path):
+    env = DirectSurfaceControlEnv(max_rl_steps=2, deterministic=True, results_dir=str(tmp_path), save_abnormal_episodes=True)
+    state = env.reset(episode_index=0)
+    assert state.ndim == 1
+    next_state, reward, done, info = env.step(np.asarray([2.0, -2.0, 0.5], dtype=np.float32))
+    assert next_state.shape == state.shape
+    assert isinstance(float(reward), float)
+    assert isinstance(done, bool)
+    required_info = {
+        "deltas_deg",
+        "actual_moment",
+        "tracking_error_deg",
+        "control_effort",
+        "delta_rate",
+        "done_reason",
+        "saturated",
+        "success",
+    }
+    assert required_info.issubset(info)
+    assert np.max(np.abs(info["deltas_deg"])) <= env.delta_limit_deg + 1e-5
+    assert np.isfinite(np.asarray(info["actual_moment"], dtype=np.float64)).all()
 
 
 def test_random_scenario_limits_initial_target_attitude_delta(tmp_path):

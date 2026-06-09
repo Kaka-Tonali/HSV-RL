@@ -1,0 +1,23 @@
+mode: both
+paths:
+  run_name: stage1_both
+training:
+  num_episodes: 3000
+  max_rl_steps: 200
+  hidden_dim: 256
+  replay_size: 300000
+  batch_size: 256
+  start_steps: 2000
+  updates_per_step: 1
+  deterministic: false
+  scenario_mode: stage1
+  action_smoothing: 0.1
+evaluation:
+  num_episodes: 10
+  max_rl_steps: 200
+  scenario_mode: stage1
+  hidden_dim: 256
+save_interval: 100
+log_interval: 10
+verbose: true
+seed: 1
