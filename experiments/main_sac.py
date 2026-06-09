@@ -13,8 +13,8 @@ SRC_ROOT = PROJECT_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from hsv_rl.rl.sac_evaluator import SACEvaluationConfig, evaluate_sac_direct
-from hsv_rl.rl.sac_trainer import SACTrainingConfig, train_sac_direct
+from hsv_rl.rl.sac.evaluator import SACEvaluationConfig, evaluate_sac
+from hsv_rl.rl.sac.trainer import SACTrainingConfig, train_sac
 
 import draccus
 
@@ -45,6 +45,7 @@ class EvaluationConfig:
     num_episodes: int = 10
     deterministic: bool = True
     max_rl_steps: int = 200
+    duration_s: float | None = 30.0
     state_dim: int | None = None
     action_dim: int = 3
     hidden_dim: int = 256
@@ -55,9 +56,9 @@ class EvaluationConfig:
 @dataclass
 class PathConfig:
     run_name: str = "default"
-    model_root: str = "models/sac_direct"
-    results_root: str = "results/sac_direct"
-    eval_root: str = "evaluation/sac_direct"
+    model_root: str = "models/sac"
+    results_root: str = "results/sac"
+    eval_root: str = "evaluation/sac"
 
     @property
     def model_dir(self) -> str:
@@ -141,6 +142,7 @@ def build_evaluation_config(config: MainConfig) -> SACEvaluationConfig:
         num_episodes=config.evaluation.num_episodes,
         deterministic=config.evaluation.deterministic,
         max_rl_steps=config.evaluation.max_rl_steps,
+        duration_s=config.evaluation.duration_s,
         results_dir=config.paths.eval_dir,
         state_dim=config.evaluation.state_dim,
         action_dim=config.evaluation.action_dim,
@@ -154,13 +156,13 @@ def build_evaluation_config(config: MainConfig) -> SACEvaluationConfig:
 def main(config: MainConfig) -> None:
     set_seed(config.seed)
     if config.verbose:
-        print("SAC direct-surface experiment")
+        print("SAC experiment")
         print(f"Mode: {config.mode}")
         print(f"Model dir: {config.paths.model_dir}")
     if config.mode in {"train", "both"}:
-        train_sac_direct(build_training_config(config))
+        train_sac(build_training_config(config))
     if config.mode in {"evaluate", "both"}:
-        metrics = evaluate_sac_direct(build_evaluation_config(config))
+        metrics = evaluate_sac(build_evaluation_config(config))
         if metrics is not None and config.verbose:
             print("Evaluation summary")
             for key, value in metrics.items():

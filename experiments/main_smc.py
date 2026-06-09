@@ -14,11 +14,11 @@ import draccus
 
 
 @dataclass
-class AllocationExperimentConfig:
+class SMCExperimentConfig:
     time: TimeConfig = field(default_factory=TimeConfig)
     control: ControlConfig = field(default_factory=ControlConfig)
     vehicle: VehicleConfig = field(default_factory=VehicleConfig)
-    paths: ExperimentPaths = field(default_factory=lambda: ExperimentPaths(results_dir="results/allocation_sim", run_name="default"))
+    paths: ExperimentPaths = field(default_factory=lambda: ExperimentPaths(results_dir="results/smc", run_name="default"))
     save_figures: bool = False
     verbose: bool = True
 
@@ -37,14 +37,14 @@ def _wrap_main(fn):
     if draccus is not None:
         return draccus.wrap()(fn)
 
-    def wrapper(config: AllocationExperimentConfig | None = None):
-        return fn(config or AllocationExperimentConfig())
+    def wrapper(config: SMCExperimentConfig | None = None):
+        return fn(config or SMCExperimentConfig())
 
     return wrapper
 
 
 @_wrap_main
-def main(config: AllocationExperimentConfig) -> None:
+def main(config: SMCExperimentConfig) -> None:
     runner = SimulationRunner(config.to_simulation_config())
     result = runner.run()
     if config.verbose:

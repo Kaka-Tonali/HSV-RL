@@ -13,8 +13,8 @@ SRC_ROOT = PROJECT_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from hsv_rl.rl.evaluator import PPOEvaluationConfig, evaluate_ppo_allocation
-from hsv_rl.rl.trainer import PPOTrainingConfig, train_ppo_allocation
+from hsv_rl.rl.ppo.evaluator import PPOEvaluationConfig, evaluate_ppo
+from hsv_rl.rl.ppo.trainer import PPOTrainingConfig, train_ppo
 
 import draccus
 
@@ -42,15 +42,16 @@ class EvaluationConfig:
     num_episodes: int = 10
     deterministic: bool = True
     max_rl_steps: int = 200
+    duration_s: float | None = 30.0
     hidden_dim: int = 256
 
 
 @dataclass
 class PathConfig:
     run_name: str = "default"
-    model_root: str = "models/ppo_allocation"
-    results_root: str = "results/ppo_allocation"
-    eval_root: str = "evaluation/ppo_allocation"
+    model_root: str = "models/ppo"
+    results_root: str = "results/ppo"
+    eval_root: str = "evaluation/ppo"
 
     @property
     def model_dir(self) -> str:
@@ -132,6 +133,7 @@ def build_evaluation_config(config: MainConfig) -> PPOEvaluationConfig:
         num_episodes=config.evaluation.num_episodes,
         deterministic=config.evaluation.deterministic,
         max_rl_steps=config.evaluation.max_rl_steps,
+        duration_s=config.evaluation.duration_s,
         results_dir=config.paths.eval_dir,
         hidden_dim=hidden_dim,
     )
@@ -141,13 +143,13 @@ def build_evaluation_config(config: MainConfig) -> PPOEvaluationConfig:
 def main(config: MainConfig) -> None:
     set_seed(config.seed)
     if config.verbose:
-        print("PPO control-allocation experiment")
+        print("PPO experiment")
         print(f"Mode: {config.mode}")
         print(f"Model dir: {config.paths.model_dir}")
     if config.mode in {"train", "both"}:
-        train_ppo_allocation(build_training_config(config))
+        train_ppo(build_training_config(config))
     if config.mode in {"evaluate", "both"}:
-        metrics = evaluate_ppo_allocation(build_evaluation_config(config))
+        metrics = evaluate_ppo(build_evaluation_config(config))
         if metrics is not None and config.verbose:
             print("Evaluation summary")
             for key, value in metrics.items():

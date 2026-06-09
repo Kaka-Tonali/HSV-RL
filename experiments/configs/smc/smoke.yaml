@@ -4,6 +4,6 @@ time:
   rl_dt: 0.05
   duration: 0.05
 paths:
-  results_dir: results/allocation_sim
+  results_dir: results/smc
   run_name: smoke
 verbose: false

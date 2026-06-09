@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from hsv_rl.rl.direct_env import DirectSurfaceControlEnv
-from hsv_rl.rl.env import ControlAllocationEnv
-from hsv_rl.rl.parameter_adapter import ParameterAdapter
+from hsv_rl.rl.ppo.env import PPOControlEnv
+from hsv_rl.rl.ppo.parameter_adapter import ParameterAdapter
+from hsv_rl.rl.sac.env import SACControlEnv
 
 
 def test_parameter_adapter_maps_action_to_bounded_state():
@@ -17,7 +17,7 @@ def test_parameter_adapter_maps_action_to_bounded_state():
 
 
 def test_env_reset_and_step_keep_20_by_5_contract(tmp_path):
-    env = ControlAllocationEnv(max_rl_steps=2, deterministic=True, results_dir=str(tmp_path), save_abnormal_episodes=True)
+    env = PPOControlEnv(max_rl_steps=2, deterministic=True, results_dir=str(tmp_path), save_abnormal_episodes=True)
     state = env.reset(episode_index=0)
     assert state.shape == (20,)
     next_state, reward, done = env.step(np.zeros(5, dtype=np.float32))
@@ -27,8 +27,8 @@ def test_env_reset_and_step_keep_20_by_5_contract(tmp_path):
     assert env.last_action.shape == (5,)
 
 
-def test_direct_surface_env_step_info_and_limits(tmp_path):
-    env = DirectSurfaceControlEnv(max_rl_steps=2, deterministic=True, results_dir=str(tmp_path), save_abnormal_episodes=True)
+def test_sac_env_step_info_and_limits(tmp_path):
+    env = SACControlEnv(max_rl_steps=2, deterministic=True, results_dir=str(tmp_path), save_abnormal_episodes=True)
     state = env.reset(episode_index=0)
     assert state.ndim == 1
     next_state, reward, done, info = env.step(np.asarray([2.0, -2.0, 0.5], dtype=np.float32))
@@ -51,7 +51,7 @@ def test_direct_surface_env_step_info_and_limits(tmp_path):
 
 
 def test_random_scenario_limits_initial_target_attitude_delta(tmp_path):
-    env = ControlAllocationEnv(max_rl_steps=1, results_dir=str(tmp_path), save_abnormal_episodes=False)
+    env = PPOControlEnv(max_rl_steps=1, results_dir=str(tmp_path), save_abnormal_episodes=False)
 
     for episode in range(200):
         alpha_ref, beta_ref, mu_ref, alpha0, beta0, mu0 = env._generate_random_scenario(episode)

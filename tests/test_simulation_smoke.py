@@ -6,7 +6,7 @@ from hsv_rl.simulation.config import ExperimentPaths, SimulationConfig, TimeConf
 from hsv_rl.simulation.runner import SimulationRunner
 
 
-def test_short_allocation_simulation_outputs_finite_values(tmp_path):
+def test_short_smc_simulation_outputs_finite_values(tmp_path):
     config = SimulationConfig(
         time=TimeConfig(duration=0.01),
         paths=ExperimentPaths(results_dir=str(tmp_path), run_name="smoke"),

@@ -2,38 +2,55 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from hsv_rl.rl.agent import PPOAgent
-from hsv_rl.rl.env import ControlAllocationEnv
+from hsv_rl.plotting import plot_evaluation_report
+from hsv_rl.rl.sac.agent import SACAgent
+from hsv_rl.rl.sac.env import SACControlEnv
+from hsv_rl.simulation.config import TimeConfig
 
 
 @dataclass
-class PPOEvaluationConfig:
-    model_dir: str = "models/ppo_allocation/default"
+class SACEvaluationConfig:
+    model_dir: str = "models/sac/default"
     num_episodes: int = 10
     deterministic: bool = True
     max_rl_steps: int = 200
-    results_dir: str = "evaluation/ppo_allocation/default"
-    state_dim: int = 20
-    action_dim: int = 5
+    duration_s: float | None = 30.0
+    results_dir: str = "evaluation/sac/default"
+    state_dim: int | None = None
+    action_dim: int = 3
     hidden_dim: int = 256
+    scenario_mode: Literal["fixed", "stage1", "stage2"] = "stage2"
+    action_smoothing: float = 0.0
 
 
-class PPOEvaluator:
-    def __init__(self, config: PPOEvaluationConfig) -> None:
+class SACEvaluator:
+    def __init__(self, config: SACEvaluationConfig) -> None:
         self.config = config
         os.makedirs(config.results_dir, exist_ok=True)
-        self.env = ControlAllocationEnv(
-            max_rl_steps=config.max_rl_steps,
+        self.env = SACControlEnv(
+            max_rl_steps=self._max_rl_steps(config),
             deterministic=config.deterministic,
-            total_training_episodes=12000,
+            scenario_mode=config.scenario_mode,
+            action_smoothing=config.action_smoothing,
             results_dir=config.results_dir,
+            save_abnormal_episodes=True,
+            terminate_on_success=False,
         )
-        self.agent = PPOAgent(config.state_dim, config.action_dim, hidden_dim=config.hidden_dim)
+        initial_state = self.env.reset(episode_index=0)
+        state_dim = int(config.state_dim or initial_state.shape[0])
+        self.agent = SACAgent(state_dim, config.action_dim, hidden_dim=config.hidden_dim, replay_size=1)
+
+    @staticmethod
+    def _max_rl_steps(config: SACEvaluationConfig) -> int:
+        if config.duration_s is None:
+            return int(config.max_rl_steps)
+        return max(1, int(round(float(config.duration_s) / TimeConfig().rl_dt)))
 
     def run(self) -> dict[str, float | str | None] | None:
         try:
@@ -44,12 +61,12 @@ class PPOEvaluator:
 
         metrics_rows: list[dict[str, float | str]] = []
         last_history = None
-        for episode in tqdm(range(self.config.num_episodes), desc="PPO allocation evaluation"):
+        for episode in tqdm(range(self.config.num_episodes), desc="SAC evaluation"):
             state = self.env.reset(episode_index=episode)
             done = False
             while not done:
-                action, value, log_prob = self.agent.select_action(state, add_noise=False)
-                state, reward, done = self.env.step((action, value, log_prob))
+                action = self.agent.select_action(state, deterministic=True)
+                state, _reward, done, _info = self.env.step(action)
             metrics = self.env.get_episode_metrics()
             metrics_rows.append(
                 {
@@ -65,8 +82,9 @@ class PPOEvaluator:
                     "base_tracking_itae": metrics.base_tracking_itae,
                     "overshoot_deg": metrics.overshoot_deg,
                     "base_overshoot_deg": metrics.base_overshoot_deg,
-                    "relative_reward": metrics.relative_reward_mean,
-                    "relative_improvement": metrics.relative_improvement_mean,
+                    "control_effort": metrics.control_effort_mean,
+                    "delta_rate": metrics.delta_rate_mean,
+                    "saturation_rate": metrics.saturation_rate,
                     "success": float(metrics.success),
                     "diverged": float(metrics.diverged),
                     "done_reason": metrics.done_reason,
@@ -80,9 +98,13 @@ class PPOEvaluator:
         trajectory_path = os.path.join(self.config.results_dir, "detailed_trajectory.csv")
         metrics_df = pd.DataFrame(metrics_rows)
         metrics_df.to_csv(summary_path, index=False)
+        trajectory_df = pd.DataFrame(last_history) if last_history is not None else pd.DataFrame()
         if last_history is not None:
-            pd.DataFrame(last_history).to_csv(trajectory_path, index=False)
-        return self.summary(metrics_df, summary_path, trajectory_path if last_history is not None else None)
+            trajectory_df.to_csv(trajectory_path, index=False)
+        figure_paths = plot_evaluation_report(metrics_df, trajectory_df, os.path.join(self.config.results_dir, "figures"), algorithm="sac")
+        summary = self.summary(metrics_df, summary_path, trajectory_path if last_history is not None else None)
+        summary["figures_dir"] = os.path.join(self.config.results_dir, "figures") if figure_paths else None
+        return summary
 
     @staticmethod
     def _improvement_pct(base_value: float, rl_value: float) -> float:
@@ -104,11 +126,12 @@ class PPOEvaluator:
             "iae_improvement_pct": self._improvement_pct(avg_base_tracking_iae, avg_tracking_iae),
             "success_rate": float(100.0 * df["success"].mean()) if not df.empty else 0.0,
             "divergence_rate": float(100.0 * df["diverged"].mean()) if not df.empty else 0.0,
+            "avg_saturation_rate": float(100.0 * df["saturation_rate"].mean()) if not df.empty else 0.0,
             "abnormal_episodes": float(df["abnormal"].sum()) if not df.empty else 0.0,
             "summary_csv": summary_path,
             "trajectory_csv": trajectory_path,
         }
 
 
-def evaluate_ppo_allocation(config: PPOEvaluationConfig) -> dict[str, float | str | None] | None:
-    return PPOEvaluator(config).run()
+def evaluate_sac(config: SACEvaluationConfig) -> dict[str, float | str | None] | None:
+    return SACEvaluator(config).run()

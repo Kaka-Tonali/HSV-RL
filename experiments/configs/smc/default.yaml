@@ -15,7 +15,7 @@ vehicle:
   beta0_deg: 1.0
   mu0_deg: 1.0
 paths:
-  results_dir: results/allocation_sim
+  results_dir: results/smc
   run_name: default
 save_figures: true
 verbose: true

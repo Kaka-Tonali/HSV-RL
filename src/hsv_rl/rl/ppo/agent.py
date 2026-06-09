@@ -254,18 +254,9 @@ class PPOAgent:
         os.makedirs(directory, exist_ok=True)
         torch.save(self.actor.state_dict(), f"{directory}/actor.pt")
         torch.save(self.critic.state_dict(), f"{directory}/critic.pt")
-        torch.save(self.actor.state_dict(), f"{directory}/ppo_ca_actor.pt")
-        torch.save(self.critic.state_dict(), f"{directory}/ppo_ca_critic.pt")
 
     def load(self, directory: str) -> None:
         actor_path = f"{directory}/actor.pt"
         critic_path = f"{directory}/critic.pt"
-        if not os.path.exists(actor_path):
-            actor_path = f"{directory}/ppo_ca_actor.pt"
-        if not os.path.exists(critic_path):
-            critic_path = f"{directory}/ppo_ca_critic.pt"
         self.actor.load_state_dict(torch.load(actor_path, map_location=device))
         self.critic.load_state_dict(torch.load(critic_path, map_location=device))
-
-
-PPOAgentCA = PPOAgent

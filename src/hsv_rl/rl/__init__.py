@@ -1,25 +1,45 @@
-from .agent import PPOAgent
-from .direct_env import DirectSurfaceControlEnv
-from .env import ControlAllocationEnv
-from .evaluator import PPOEvaluator
-from .parameter_adapter import ParameterAdapter
-from .reward import RewardModel
-from .sac_agent import SACAgent
-from .sac_evaluator import SACEvaluator
-from .sac_trainer import SACTrainer
-from .state_encoder import StateEncoder
-from .trainer import PPOTrainer
+from .ppo import (
+    PPOAgent,
+    PPOControlEnv,
+    PPOEvaluationConfig,
+    PPOEvaluator,
+    PPOTrainer,
+    PPOTrainingConfig,
+    ParameterAdapter,
+    RewardModel,
+    StateEncoder,
+    evaluate_ppo,
+    train_ppo,
+)
+from .sac import (
+    SACAgent,
+    SACControlEnv,
+    SACEvaluationConfig,
+    SACEvaluator,
+    SACTrainer,
+    SACTrainingConfig,
+    evaluate_sac,
+    train_sac,
+)
 
 __all__ = [
-    "ControlAllocationEnv",
-    "DirectSurfaceControlEnv",
     "PPOAgent",
+    "PPOControlEnv",
+    "PPOEvaluationConfig",
     "PPOEvaluator",
     "PPOTrainer",
+    "PPOTrainingConfig",
     "SACAgent",
+    "SACControlEnv",
+    "SACEvaluationConfig",
     "SACEvaluator",
     "SACTrainer",
+    "SACTrainingConfig",
     "ParameterAdapter",
     "RewardModel",
     "StateEncoder",
+    "evaluate_ppo",
+    "evaluate_sac",
+    "train_ppo",
+    "train_sac",
 ]

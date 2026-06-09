@@ -14,6 +14,7 @@ training:
 evaluation:
   num_episodes: 1
   max_rl_steps: 2
+  duration_s: null
   hidden_dim: 32
   scenario_mode: fixed
 save_interval: 100

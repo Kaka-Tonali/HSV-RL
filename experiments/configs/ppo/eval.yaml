@@ -4,5 +4,6 @@ paths:
 evaluation:
   num_episodes: 10
   max_rl_steps: 200
+  duration_s: 10.0
   deterministic: true
 verbose: true

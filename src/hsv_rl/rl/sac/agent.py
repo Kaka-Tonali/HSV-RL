@@ -253,12 +253,9 @@ class SACAgent:
         torch.save(self.target_critic1.state_dict(), f"{directory}/target_critic1.pt")
         torch.save(self.target_critic2.state_dict(), f"{directory}/target_critic2.pt")
         torch.save({"log_alpha": self.log_alpha.detach().cpu()}, f"{directory}/temperature.pt")
-        torch.save(self.actor.state_dict(), f"{directory}/sac_direct_actor.pt")
 
     def load(self, directory: str) -> None:
         actor_path = f"{directory}/actor.pt"
-        if not os.path.exists(actor_path):
-            actor_path = f"{directory}/sac_direct_actor.pt"
         self.actor.load_state_dict(torch.load(actor_path, map_location=device))
         critic1_path = f"{directory}/critic1.pt"
         critic2_path = f"{directory}/critic2.pt"

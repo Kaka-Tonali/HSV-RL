@@ -9,8 +9,9 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from hsv_rl.rl.direct_env import DirectSurfaceControlEnv
-from hsv_rl.rl.sac_agent import SACAgent, set_global_seeds
+from hsv_rl.plotting import plot_training_report
+from hsv_rl.rl.sac.agent import SACAgent, set_global_seeds
+from hsv_rl.rl.sac.env import SACControlEnv
 
 
 @dataclass
@@ -32,8 +33,8 @@ class SACTrainingConfig:
     deterministic: bool = False
     scenario_mode: Literal["fixed", "stage1", "stage2"] = "stage2"
     action_smoothing: float = 0.0
-    model_dir: str = "models/sac_direct/default"
-    results_dir: str = "results/sac_direct/default"
+    model_dir: str = "models/sac/default"
+    results_dir: str = "results/sac/default"
     save_interval: int = 100
     log_interval: int = 10
     verbose: bool = True
@@ -111,7 +112,7 @@ class SACTrainer:
         set_global_seeds(config.seed)
         os.makedirs(config.model_dir, exist_ok=True)
         os.makedirs(config.results_dir, exist_ok=True)
-        self.env = DirectSurfaceControlEnv(
+        self.env = SACControlEnv(
             max_rl_steps=config.max_rl_steps,
             deterministic=config.deterministic,
             scenario_mode=config.scenario_mode,
@@ -138,7 +139,7 @@ class SACTrainer:
 
     def run(self) -> SACTrainingHistory:
         start_time = time.time()
-        progress = tqdm(range(self.config.num_episodes), desc="SAC direct-surface training", disable=not self.config.verbose)
+        progress = tqdm(range(self.config.num_episodes), desc="SAC training", disable=not self.config.verbose)
         best_reward = -np.inf
         for episode in progress:
             state = self.env.reset(episode_index=episode)
@@ -204,7 +205,8 @@ class SACTrainer:
             os.path.join(self.config.results_dir, "training_summary.csv"),
             index=False,
         )
+        plot_training_report(df, os.path.join(self.config.results_dir, "figures", "training"), algorithm="sac")
 
 
-def train_sac_direct(config: SACTrainingConfig) -> SACTrainingHistory:
+def train_sac(config: SACTrainingConfig) -> SACTrainingHistory:
     return SACTrainer(config).run()

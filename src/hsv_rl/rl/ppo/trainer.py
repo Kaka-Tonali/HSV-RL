@@ -9,8 +9,9 @@ import pandas as pd
 import torch
 from tqdm import tqdm
 
-from hsv_rl.rl.agent import PPOAgent, set_global_seeds
-from hsv_rl.rl.env import ControlAllocationEnv
+from hsv_rl.plotting import plot_training_report
+from hsv_rl.rl.ppo.agent import PPOAgent, set_global_seeds
+from hsv_rl.rl.ppo.env import PPOControlEnv
 
 
 @dataclass
@@ -30,8 +31,8 @@ class PPOTrainingConfig:
     entropy_coef: float = 0.005
     ppo_epochs: int = 10
     deterministic: bool = False
-    model_dir: str = "models/ppo_allocation/default"
-    results_dir: str = "results/ppo_allocation/default"
+    model_dir: str = "models/ppo/default"
+    results_dir: str = "results/ppo/default"
     save_interval: int = 100
     log_interval: int = 10
     verbose: bool = True
@@ -120,7 +121,7 @@ class PPOTrainer:
         set_global_seeds(config.seed)
         os.makedirs(config.model_dir, exist_ok=True)
         os.makedirs(config.results_dir, exist_ok=True)
-        self.env = ControlAllocationEnv(
+        self.env = PPOControlEnv(
             max_rl_steps=config.max_rl_steps,
             deterministic=config.deterministic,
             total_training_episodes=config.num_episodes,
@@ -145,7 +146,7 @@ class PPOTrainer:
 
     def run(self) -> TrainingHistory:
         start_time = time.time()
-        progress = tqdm(range(self.config.num_episodes), desc="PPO allocation training", disable=not self.config.verbose)
+        progress = tqdm(range(self.config.num_episodes), desc="PPO training", disable=not self.config.verbose)
         for episode in progress:
             state = self.env.reset(episode_index=episode)
             done = False
@@ -190,7 +191,8 @@ class PPOTrainer:
             os.path.join(self.config.results_dir, "training_summary.csv"),
             index=False,
         )
+        plot_training_report(df, os.path.join(self.config.results_dir, "figures", "training"), algorithm="ppo")
 
 
-def train_ppo_allocation(config: PPOTrainingConfig) -> TrainingHistory:
+def train_ppo(config: PPOTrainingConfig) -> TrainingHistory:
     return PPOTrainer(config).run()

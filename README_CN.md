@@ -24,7 +24,7 @@ conda activate RL_env
 也可以直接用：
 
 ```shell
-conda run -n RL_env python main_CA.py --config_path experiments/configs/smc_allocation.yaml
+conda run -n RL_env python main_CA.py --config_path experiments/configs/smc/default.yaml
 ```
 
 ## 2. 依赖说明
@@ -61,8 +61,8 @@ HSV-RL/
 
   experiments/
     configs/       YAML 配置文件
-    main_allocation_sim.py
-    main_ppo_allocation.py
+    main_smc.py
+    main_ppo.py
 
   main_CA.py       普通滑模控制分配仿真的薄入口
   main_rl_ca.py    PPO 训练/评估的薄入口
@@ -73,19 +73,19 @@ HSV-RL/
 普通仿真入口是：
 
 ```shell
-python main_CA.py --config_path experiments/configs/smc_allocation.yaml
+python main_CA.py --config_path experiments/configs/smc/default.yaml
 ```
 
 这个命令会运行：
 
 ```text
-experiments/main_allocation_sim.py
+experiments/main_smc.py
 ```
 
 默认配置文件是：
 
 ```text
-experiments/configs/smc_allocation.yaml
+experiments/configs/smc/default.yaml
 ```
 
 其中关键字段如下：
@@ -111,7 +111,7 @@ vehicle:
   mu0_deg: 1.0
 
 paths:
-  results_dir: results/allocation_sim
+  results_dir: results/smc
   run_name: default
 ```
 
@@ -120,7 +120,7 @@ paths:
 以上默认配置会把结果保存到：
 
 ```text
-HSV-RL/results/allocation_sim/default/
+HSV-RL/results/smc/default/
   trajectory.csv
   summary.csv
   figures/
@@ -145,7 +145,7 @@ figures/
   flight_condition.svg     马赫数、动压、空气密度
 ```
 
-正式配置 `experiments/configs/smc_allocation.yaml` 默认已经开启：
+正式配置 `experiments/configs/smc/default.yaml` 默认已经开启：
 
 ```yaml
 save_figures: true
@@ -161,14 +161,14 @@ save_figures: false
 
 ```yaml
 paths:
-  results_dir: results/allocation_sim
+  results_dir: results/smc
   run_name: my_test_001
 ```
 
 结果会保存到：
 
 ```text
-results/allocation_sim/my_test_001/
+results/smc/my_test_001/
 ```
 
 ### 快速 smoke test
@@ -176,13 +176,13 @@ results/allocation_sim/my_test_001/
 如果只是想快速确认普通仿真能跑，不想跑完整 30 秒，可以运行：
 
 ```shell
-python main_CA.py --config_path experiments/configs/smc_allocation_smoke.yaml
+python main_CA.py --config_path experiments/configs/smc/smoke.yaml
 ```
 
 该配置只运行很短时间，结果默认保存到：
 
 ```text
-results/allocation_sim/smoke/
+results/smc/smoke/
 ```
 
 ## 5. 运行 PPO 控制分配训练
@@ -190,13 +190,13 @@ results/allocation_sim/smoke/
 PPO 入口是：
 
 ```shell
-python main_rl_ca.py --config_path experiments/configs/ppo_allocation_train.yaml
+python main_rl_ca.py --config_path experiments/configs/ppo/train.yaml
 ```
 
 对应配置文件：
 
 ```text
-experiments/configs/ppo_allocation_train.yaml
+experiments/configs/ppo/train.yaml
 ```
 
 PPO 入口支持三种模式：
@@ -227,30 +227,35 @@ training:
 训练默认输出到：
 
 ```text
-HSV-RL/results/ppo_allocation/default/
+HSV-RL/results/ppo/default/
   training_data.csv
   training_summary.csv
+  figures/
+    training/
+      reward.svg
+      tracking_performance.svg
+      episode_outcomes.svg
+      optimization.svg
+      ppo_parameters.svg
   abnormal_episodes/
 ```
 
 模型默认保存到：
 
 ```text
-HSV-RL/models/ppo_allocation/default/
+HSV-RL/models/ppo/default/
   actor.pt
   critic.pt
   best_actor.pt
   best_critic.pt
-  ppo_ca_actor.pt
-  ppo_ca_critic.pt
 ```
 
 说明：
 
 - `actor.pt`、`critic.pt` 是新框架默认模型文件。
-- `ppo_ca_actor.pt`、`ppo_ca_critic.pt` 是为了兼容旧命名保留的模型文件。
 - `training_data.csv` 记录每个 episode 的 reward、tracking error、baseline 指标、最终参数等。
 - `training_summary.csv` 记录训练汇总指标。
+- `figures/training/` 默认保存本轮训练的 SVG 图像，包括 reward、tracking、episode outcomes、loss 和 PPO 参数轨迹。
 - `abnormal_episodes/` 会保存异常 episode 的轨迹 CSV。
 
 ## 6. PPO 快速 smoke test
@@ -258,7 +263,7 @@ HSV-RL/models/ppo_allocation/default/
 如果只是想确认 PPO 训练链路能跑通，不要直接跑 12000 个 episode。先运行 smoke 配置：
 
 ```shell
-python main_rl_ca.py --config_path experiments/configs/ppo_allocation_smoke.yaml
+python main_rl_ca.py --config_path experiments/configs/ppo/smoke.yaml
 ```
 
 这个配置只训练 2 个 episode：
@@ -278,8 +283,8 @@ training:
 结果会保存到：
 
 ```text
-HSV-RL/results/ppo_allocation/smoke/
-HSV-RL/models/ppo_allocation/smoke/
+HSV-RL/results/ppo/smoke/
+HSV-RL/models/ppo/smoke/
 ```
 
 ## 7. 运行 PPO 评估
@@ -287,27 +292,29 @@ HSV-RL/models/ppo_allocation/smoke/
 如果已有模型，可以运行：
 
 ```shell
-python main_rl_ca.py --config_path experiments/configs/ppo_allocation_eval.yaml
+python main_rl_ca.py --config_path experiments/configs/ppo/eval.yaml
 ```
 
 默认会从这里加载模型：
 
 ```text
-HSV-RL/models/ppo_allocation/default/
+HSV-RL/models/ppo/default/
 ```
 
 评估结果保存到：
 
 ```text
-HSV-RL/evaluation/ppo_allocation/default/
+HSV-RL/evaluation/ppo/default/
   evaluation_summary.csv
   detailed_trajectory.csv
+  figures/
 ```
 
 其中：
 
 - `evaluation_summary.csv`：每个评估 episode 的 reward、tracking error、success/diverged 标记等。
 - `detailed_trajectory.csv`：最后一个评估 episode 的详细轨迹。
+- `figures/`：默认保存 30s evaluation SVG 图像，包括姿态角、姿态误差、舵偏角、角速度、reward/cost 和评估汇总。
 
 如果你训练时使用了不同的 `run_name`，评估时也要保持一致：
 
@@ -319,13 +326,13 @@ paths:
 这样评估会从：
 
 ```text
-HSV-RL/models/ppo_allocation/smoke/
+HSV-RL/models/ppo/smoke/
 ```
 
 加载模型，并把评估结果保存到：
 
 ```text
-HSV-RL/evaluation/ppo_allocation/smoke/
+HSV-RL/evaluation/ppo/smoke/
 ```
 
 ## 8. 训练 + 评估一条命令完成
@@ -333,7 +340,7 @@ HSV-RL/evaluation/ppo_allocation/smoke/
 使用：
 
 ```shell
-python main_rl_ca.py --config_path experiments/configs/ppo_allocation_both.yaml
+python main_rl_ca.py --config_path experiments/configs/ppo/both.yaml
 ```
 
 该模式会先执行训练，再用训练出的模型执行评估。
@@ -387,9 +394,9 @@ paths:
 这样模型、训练结果和评估结果会分别进入：
 
 ```text
-HSV-RL/models/ppo_allocation/ppo_test_500ep/
-HSV-RL/results/ppo_allocation/ppo_test_500ep/
-HSV-RL/evaluation/ppo_allocation/ppo_test_500ep/
+HSV-RL/models/ppo/ppo_test_500ep/
+HSV-RL/results/ppo/ppo_test_500ep/
+HSV-RL/evaluation/ppo/ppo_test_500ep/
 ```
 
 ## 10. 测试
@@ -422,7 +429,7 @@ pip install pytest
 
 ```shell
 cd E:\Simulation\HSV_RL\HSV-RL
-python main_CA.py --config_path experiments/configs/smc_allocation.yaml
+python main_CA.py --config_path experiments/configs/smc/default.yaml
 ```
 
 或者先安装为可编辑包：
@@ -436,7 +443,7 @@ pip install -e .
 完整配置默认是 `12000` 个 episode。第一次验证时建议先运行：
 
 ```shell
-python main_rl_ca.py --config_path experiments/configs/ppo_allocation_smoke.yaml
+python main_rl_ca.py --config_path experiments/configs/ppo/smoke.yaml
 ```
 
 确认链路正常后，再扩大 `num_episodes`。
@@ -474,11 +481,11 @@ SAC 策略直接输出 3 维归一化动作：
 
 相关代码位置：
 
-- `src/hsv_rl/rl/direct_env.py`：端到端舵偏角环境 `DirectSurfaceControlEnv`
+- `src/hsv_rl/rl/sac/env.py`：端到端舵偏角环境 `SACControlEnv`
 - `src/hsv_rl/rl/sac_agent.py`：纯 PyTorch SAC，包括 replay buffer、tanh Gaussian actor、双 Q critic、target critic 和自动温度系数
 - `src/hsv_rl/rl/sac_trainer.py`：SAC 训练循环和 CSV 输出
 - `src/hsv_rl/rl/sac_evaluator.py`：SAC 评估流程，并记录 SMC baseline 对比指标
-- `experiments/main_sac_direct.py`：SAC 实验入口
+- `experiments/main_sac.py`：SAC 实验入口
 - `main_sac_direct.py`：项目根目录下的薄入口
 
 ### SAC 配置文件
@@ -486,35 +493,35 @@ SAC 策略直接输出 3 维归一化动作：
 当前提供了这些配置：
 
 ```text
-experiments/configs/sac_direct_smoke.yaml
-experiments/configs/sac_direct_stage1.yaml
-experiments/configs/sac_direct_stage2.yaml
-experiments/configs/sac_direct_eval.yaml
-experiments/configs/sac_direct_both.yaml
+experiments/configs/sac/smoke.yaml
+experiments/configs/sac/stage1.yaml
+experiments/configs/sac/stage2.yaml
+experiments/configs/sac/eval.yaml
+experiments/configs/sac/both.yaml
 ```
 
 快速 smoke test：
 
 ```shell
-python main_sac_direct.py --config_path experiments/configs/sac_direct_smoke.yaml
+python main_sac_direct.py --config_path experiments/configs/sac/smoke.yaml
 ```
 
 运行 stage1 训练：
 
 ```shell
-python main_sac_direct.py --config_path experiments/configs/sac_direct_stage1.yaml
+python main_sac_direct.py --config_path experiments/configs/sac/stage1.yaml
 ```
 
 运行评估：
 
 ```shell
-python main_sac_direct.py --config_path experiments/configs/sac_direct_eval.yaml
+python main_sac_direct.py --config_path experiments/configs/sac/eval.yaml
 ```
 
 如果使用 conda 环境，也可以写成：
 
 ```shell
-conda run -n RL_env python main_sac_direct.py --config_path experiments/configs/sac_direct_smoke.yaml
+conda run -n RL_env python main_sac_direct.py --config_path experiments/configs/sac/smoke.yaml
 ```
 
 ### SAC 训练 stage
@@ -549,18 +556,18 @@ stage2
 默认目录结构如下：
 
 ```text
-models/sac_direct/<run_name>/
-results/sac_direct/<run_name>/
-evaluation/sac_direct/<run_name>/
+models/sac/<run_name>/
+results/sac/<run_name>/
+evaluation/sac/<run_name>/
 ```
 
 例如这次 500 轮 stage1 训练保存到了：
 
 ```text
-models/sac_direct/stage1_500/
-results/sac_direct/stage1_500/
-evaluation/sac_direct/stage1_500_fixed/
-evaluation/sac_direct/stage1_500_random/
+models/sac/stage1_500/
+results/sac/stage1_500/
+evaluation/sac/stage1_500_fixed/
+evaluation/sac/stage1_500_random/
 ```
 
 其中：
@@ -569,14 +576,15 @@ evaluation/sac_direct/stage1_500_random/
 - `training_summary.csv`：训练汇总指标
 - `evaluation_summary.csv`：评估汇总指标
 - `detailed_trajectory.csv`：最后一个评估 episode 的详细轨迹
+- `figures/training/` 和 `figures/`：分别保存训练曲线和 30s evaluation 仿真 SVG 图像
 
 ### 500 轮 stage1 训练结果
 
 本次测试使用 `stage1` 场景训练 500 个 episode，输出目录为：
 
 ```text
-results/sac_direct/stage1_500/
-models/sac_direct/stage1_500/
+results/sac/stage1_500/
+models/sac/stage1_500/
 ```
 
 训练用时约 `667 s`，总交互步数为 `30035`。

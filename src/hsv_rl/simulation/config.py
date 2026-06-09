@@ -30,7 +30,7 @@ class VehicleConfig:
 
 @dataclass
 class ExperimentPaths:
-    results_dir: str = "results/allocation_sim"
+    results_dir: str = "results/smc"
     run_name: str = "default"
 
 
