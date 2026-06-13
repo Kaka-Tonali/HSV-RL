@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import time
 from dataclasses import dataclass
 from typing import Literal
@@ -9,7 +8,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from hsv_rl.plotting import plot_training_report
+from hsv_rl.rl.common import ensure_directories, mean_stats, save_training_artifacts
 from hsv_rl.rl.sac.agent import SACAgent, set_global_seeds
 from hsv_rl.rl.sac.env import SACControlEnv
 
@@ -110,8 +109,7 @@ class SACTrainer:
     def __init__(self, config: SACTrainingConfig) -> None:
         self.config = config
         set_global_seeds(config.seed)
-        os.makedirs(config.model_dir, exist_ok=True)
-        os.makedirs(config.results_dir, exist_ok=True)
+        ensure_directories(config.model_dir, config.results_dir)
         self.env = SACControlEnv(
             max_rl_steps=config.max_rl_steps,
             deterministic=config.deterministic,
@@ -183,14 +181,13 @@ class SACTrainer:
 
     @staticmethod
     def _mean_update_stats(update_stats: list[dict[str, float]]) -> dict[str, float]:
-        if not update_stats:
-            return {"actor_loss": 0.0, "critic_loss": 0.0, "alpha_loss": 0.0, "alpha": 0.0, "q1": 0.0, "q2": 0.0}
-        keys = update_stats[0].keys()
-        return {key: float(np.mean([stats.get(key, 0.0) for stats in update_stats])) for key in keys}
+        return mean_stats(
+            update_stats,
+            {"actor_loss": 0.0, "critic_loss": 0.0, "alpha_loss": 0.0, "alpha": 0.0, "q1": 0.0, "q2": 0.0},
+        )
 
     def save_outputs(self) -> None:
         df = self.history.to_frame()
-        df.to_csv(os.path.join(self.config.results_dir, "training_data.csv"), index=False)
         summary = {
             "episodes": len(df),
             "total_steps": self.total_steps,
@@ -201,11 +198,7 @@ class SACTrainer:
             "divergence_rate_last_100": float(100.0 * df["diverged"].tail(100).mean()) if not df.empty else 0.0,
             "saturation_rate_last_100": float(100.0 * df["saturation_rate"].tail(100).mean()) if not df.empty else 0.0,
         }
-        pd.DataFrame([{"metric": key, "value": value} for key, value in summary.items()]).to_csv(
-            os.path.join(self.config.results_dir, "training_summary.csv"),
-            index=False,
-        )
-        plot_training_report(df, os.path.join(self.config.results_dir, "figures", "training"), algorithm="sac")
+        save_training_artifacts(df, self.config.results_dir, summary, algorithm="sac")
 
 
 def train_sac(config: SACTrainingConfig) -> SACTrainingHistory:

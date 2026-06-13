@@ -9,7 +9,7 @@ import pandas as pd
 import torch
 from tqdm import tqdm
 
-from hsv_rl.plotting import plot_training_report
+from hsv_rl.rl.common import ensure_directories, save_training_artifacts
 from hsv_rl.rl.ppo.agent import PPOAgent, set_global_seeds
 from hsv_rl.rl.ppo.env import PPOControlEnv
 
@@ -119,8 +119,7 @@ class PPOTrainer:
     def __init__(self, config: PPOTrainingConfig) -> None:
         self.config = config
         set_global_seeds(config.seed)
-        os.makedirs(config.model_dir, exist_ok=True)
-        os.makedirs(config.results_dir, exist_ok=True)
+        ensure_directories(config.model_dir, config.results_dir)
         self.env = PPOControlEnv(
             max_rl_steps=config.max_rl_steps,
             deterministic=config.deterministic,
@@ -178,7 +177,6 @@ class PPOTrainer:
 
     def save_outputs(self) -> None:
         df = self.history.to_frame()
-        df.to_csv(os.path.join(self.config.results_dir, "training_data.csv"), index=False)
         summary = {
             "episodes": len(df),
             "mean_reward_last_100": float(df["reward"].tail(100).mean()) if not df.empty else 0.0,
@@ -187,11 +185,7 @@ class PPOTrainer:
             "success_rate_last_100": float(100.0 * df["success"].tail(100).mean()) if not df.empty else 0.0,
             "divergence_rate_last_100": float(100.0 * df["diverged"].tail(100).mean()) if not df.empty else 0.0,
         }
-        pd.DataFrame([{"metric": key, "value": value} for key, value in summary.items()]).to_csv(
-            os.path.join(self.config.results_dir, "training_summary.csv"),
-            index=False,
-        )
-        plot_training_report(df, os.path.join(self.config.results_dir, "figures", "training"), algorithm="ppo")
+        save_training_artifacts(df, self.config.results_dir, summary, algorithm="ppo")
 
 
 def train_ppo(config: PPOTrainingConfig) -> TrainingHistory:

@@ -1,3 +1,6 @@
+from .evaluation import BaseEvaluator
+from .hsv_env_base import BaseHSVControlEnv
+from .interfaces import ActionBatch, RLAgent, RLEnvironment
 from .ppo import (
     PPOAgent,
     PPOControlEnv,
@@ -29,6 +32,11 @@ __all__ = [
     "PPOEvaluator",
     "PPOTrainer",
     "PPOTrainingConfig",
+    "ActionBatch",
+    "BaseEvaluator",
+    "BaseHSVControlEnv",
+    "RLAgent",
+    "RLEnvironment",
     "SACAgent",
     "SACControlEnv",
     "SACEvaluationConfig",

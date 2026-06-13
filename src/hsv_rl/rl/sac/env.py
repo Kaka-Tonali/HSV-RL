@@ -1,19 +1,13 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
 
 import numpy as np
-import pandas as pd
 
-from hsv_rl.control.allocation import ControlAllocator
 from hsv_rl.control.config import DEFAULT_PARAM_SCALES, controller_parameters_from_state
-from hsv_rl.core.command import ReferenceCommand
+from hsv_rl.rl.hsv_env_base import BaseHSVControlEnv
 from hsv_rl.simulation.config import TimeConfig
-from hsv_rl.simulation.scenario import create_controller_state, create_vehicle_params, create_vehicle_state
-from hsv_rl.simulation.stepper import SimulationStepper
 
 
 @dataclass
@@ -56,7 +50,7 @@ class SACEpisodeMetrics:
     abnormal: bool = False
 
 
-class SACControlEnv:
+class SACControlEnv(BaseHSVControlEnv):
     def __init__(
         self,
         max_rl_steps: int = 200,
@@ -70,53 +64,23 @@ class SACControlEnv:
         reward_config: SACRewardConfig | None = None,
         terminate_on_success: bool = True,
     ) -> None:
-        self.time_config = time_config or TimeConfig()
-        self.max_rl_steps = int(max_rl_steps)
-        self.deterministic = deterministic
-        self.delta_limit_deg = float(delta_limit_deg)
-        self.delta_limit_rad = np.deg2rad(self.delta_limit_deg)
         self.action_smoothing = float(np.clip(action_smoothing, 0.0, 0.99))
         self.scenario_mode = scenario_mode
-        self.results_dir = results_dir
-        self.save_abnormal_episodes = save_abnormal_episodes
         self.reward_config = reward_config or SACRewardConfig()
-        self.terminate_on_success = terminate_on_success
-
-        self.rad = 57.2958
-        self.rl_decision_interval = max(1, int(round(self.time_config.rl_dt / self.time_config.control_dt)))
         self.stable_hold_required = 300
-        self.abnormal_done_reasons = {"numerical_stop", "state_limit", "allocator_failure"}
+        self.success_band_deg = (0.1, 0.05, 0.1)
         self.abnormal_config = {"raw_reward_min": -1000.0, "tracking_error_max": 100.0}
 
-        self.vehicle_state = create_vehicle_state()
-        self.controller_state = create_controller_state()
-        self.vehicle_params = create_vehicle_params()
-        self.base_vehicle_state = create_vehicle_state()
-        self.base_controller_state = create_controller_state()
-        self.base_vehicle_params = create_vehicle_params()
-        self.reference = ReferenceCommand.from_degrees()
-        self.stepper = self._build_stepper(self.vehicle_params)
-        self.base_stepper = self._build_stepper(self.base_vehicle_params)
-
-        self.history: dict[str, list[float | str]] = {}
+        self._init_common_hsv(
+            max_rl_steps=max_rl_steps,
+            deterministic=deterministic,
+            time_config=time_config,
+            delta_limit_deg=delta_limit_deg,
+            results_dir=results_dir,
+            save_abnormal_episodes=save_abnormal_episodes,
+            terminate_on_success=terminate_on_success,
+        )
         self.reset()
-
-    def _build_stepper(self, vehicle_params):
-        allocator = ControlAllocator(
-            c_ref=vehicle_params.c_chord,
-            b_ref=vehicle_params.b_span,
-            s_ref=vehicle_params.S,
-            delta_limit_deg=self.delta_limit_deg,
-        )
-        return SimulationStepper(
-            vehicle_params=vehicle_params,
-            allocator=allocator,
-            dynamics_dt=self.time_config.dynamics_dt,
-            control_dt=self.time_config.control_dt,
-        )
-
-    def _deterministic_scenario(self) -> tuple[float, float, float, float, float, float]:
-        return (8.0, 0.0, 4.0, 0.0, 1.0, 0.0)
 
     def _generate_stage1_scenario(self) -> tuple[float, float, float, float, float, float]:
         return (
@@ -150,58 +114,17 @@ class SACControlEnv:
         episode_index: int = 0,
         scenario_override: tuple[float, float, float, float, float, float] | None = None,
     ) -> np.ndarray:
-        self.current_episode_index = episode_index
-        self.rl_step_count = 0
-        self.sim_step_count = 0
-        self.stable_hold_count = 0
-        self.done_reason: str | None = None
-        self.base_done = False
-        self.base_done_reason: str | None = None
-        self.success_step_index: int | None = None
-        self.abnormal_episode_saved = False
+        self._reset_common_episode_state(episode_index)
         self.last_action = np.zeros(3, dtype=np.float32)
         self.last_deltas_rad = np.zeros(3, dtype=np.float64)
         self.last_delta_rate_deg_s = np.zeros(3, dtype=np.float64)
 
         scenario = scenario_override or (self._deterministic_scenario() if self.deterministic else self._generate_random_scenario())
-        alpha_ref_deg, beta_ref_deg, mu_ref_deg, alpha0_deg, beta0_deg, mu0_deg = scenario
-        self.reference = ReferenceCommand.from_degrees(alpha_ref_deg, beta_ref_deg, mu_ref_deg)
-
-        self.vehicle_state = create_vehicle_state(alpha_deg=alpha0_deg, beta_deg=beta0_deg, mu_deg=mu0_deg)
-        self.controller_state = create_controller_state()
-        self.vehicle_params = create_vehicle_params()
-        self.stepper = self._build_stepper(self.vehicle_params)
-
-        self.base_vehicle_state = create_vehicle_state(alpha_deg=alpha0_deg, beta_deg=beta0_deg, mu_deg=mu0_deg)
-        self.base_controller_state = create_controller_state()
-        self.base_vehicle_params = create_vehicle_params()
-        self.base_stepper = self._build_stepper(self.base_vehicle_params)
-
-        self.prev_e_Alpha = self.reference.Alpha_Ref - self.vehicle_state.Alpha
-        self.prev_e_Beta = self.reference.Beta_Ref - self.vehicle_state.Beta
-        self.prev_e_Mu = self.reference.Mu_Ref - self.vehicle_state.Mu
-        self.prev_error_norm = self.compute_tracking_error_norm(self.vehicle_state)
-        self.initial_error_norm = self.prev_error_norm
-        self.reward_task_scale = max(self.initial_error_norm, self.reward_config.task_scale_floor)
-
-        self.tracking_errors: list[float] = []
-        self.base_tracking_errors: list[float] = []
-        self.rl_costs: list[float] = []
-        self.base_costs: list[float] = []
+        self._reset_vehicle_scenario(scenario)
+        self._reset_common_metric_buffers(self.reward_config.task_scale_floor)
         self.control_efforts: list[float] = []
         self.delta_rates: list[float] = []
         self.saturation_flags: list[float] = []
-        self.episode_reward_total = 0.0
-        self.raw_episode_reward_total = 0.0
-        self.tracking_iae = 0.0
-        self.base_tracking_iae = 0.0
-        self.tracking_itae = 0.0
-        self.base_tracking_itae = 0.0
-        self.initial_error_deg = self.tracking_error_vector_deg(self.vehicle_state)
-        self.base_initial_error_deg = self.tracking_error_vector_deg(self.base_vehicle_state)
-        self.max_overshoot_by_axis = np.zeros(3, dtype=np.float32)
-        self.base_max_overshoot_by_axis = np.zeros(3, dtype=np.float32)
-        self.history = {key: [] for key in self.history_columns()}
         return self.get_state()
 
     @staticmethod
@@ -292,32 +215,11 @@ class SACControlEnv:
         ]
         return np.nan_to_num(np.asarray(values, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0)
 
-    def tracking_error_vector_deg(self, vehicle_state) -> np.ndarray:
-        return np.asarray(
-            [
-                float((self.reference.Alpha_Ref - vehicle_state.Alpha) * self.rad),
-                float((self.reference.Beta_Ref - vehicle_state.Beta) * self.rad),
-                float((self.reference.Mu_Ref - vehicle_state.Mu) * self.rad),
-            ],
-            dtype=np.float32,
-        )
-
-    def compute_tracking_error_norm(self, vehicle_state) -> float:
-        e_alpha, e_beta, e_mu = self.tracking_error_vector_deg(vehicle_state)
-        return float(math.sqrt((float(e_alpha) / 8.0) ** 2 + (float(e_beta) / 3.0) ** 2 + (float(e_mu) / 6.0) ** 2))
-
-    def tracking_error_sum_deg(self, vehicle_state) -> float:
-        return float(np.sum(np.abs(self.tracking_error_vector_deg(vehicle_state))))
-
     def control_effort(self) -> float:
         return float(np.sum(np.abs(self.last_deltas_rad)))
 
     def is_saturated(self) -> bool:
         return bool(np.any(np.abs(self.last_deltas_rad) > 0.95 * self.delta_limit_rad))
-
-    def inside_success_band(self, vehicle_state) -> bool:
-        e_alpha, e_beta, e_mu = np.abs(self.tracking_error_vector_deg(vehicle_state))
-        return bool(e_alpha < 0.1 and e_beta < 0.05 and e_mu < 0.1)
 
     def _compute_reward(
         self,
@@ -345,18 +247,6 @@ class SACControlEnv:
         if done_reason in self.abnormal_done_reasons:
             reward -= cfg.failure_penalty
         return float(reward)
-
-    def _update_integral_metrics(self, rl_cost: float, base_cost: float) -> None:
-        dt = self.time_config.control_dt
-        time = self.vehicle_state.Time
-        self.tracking_iae += rl_cost * dt
-        self.base_tracking_iae += base_cost * dt
-        self.tracking_itae += rl_cost * time * dt
-        self.base_tracking_itae += base_cost * time * dt
-        err_abs = np.abs(self.tracking_error_vector_deg(self.vehicle_state)) - np.abs(self.initial_error_deg)
-        base_err_abs = np.abs(self.tracking_error_vector_deg(self.base_vehicle_state)) - np.abs(self.base_initial_error_deg)
-        self.max_overshoot_by_axis = np.maximum(self.max_overshoot_by_axis, np.maximum(err_abs, 0.0))
-        self.base_max_overshoot_by_axis = np.maximum(self.base_max_overshoot_by_axis, np.maximum(base_err_abs, 0.0))
 
     def _record_history(self, reward: float, raw_reward: float, rl_cost: float, base_cost: float, delta_rate: float) -> None:
         e = self.tracking_error_vector_deg(self.vehicle_state)
@@ -416,16 +306,6 @@ class SACControlEnv:
         tracking_bad = bool(self.tracking_errors and max(self.tracking_errors) > self.abnormal_config["tracking_error_max"])
         done_bad = self.done_reason in self.abnormal_done_reasons
         return bool(raw_reward_bad or tracking_bad or done_bad)
-
-    def _maybe_save_abnormal_episode(self) -> None:
-        if not self.save_abnormal_episodes or self.results_dir is None or self.abnormal_episode_saved:
-            return
-        if not self._is_abnormal_episode():
-            return
-        abnormal_dir = Path(self.results_dir) / "abnormal_episodes"
-        abnormal_dir.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame(self.history).to_csv(abnormal_dir / f"episode_{self.current_episode_index:05d}_trajectory.csv", index=False)
-        self.abnormal_episode_saved = True
 
     def _build_info(self, reward: float, raw_reward: float) -> dict[str, float | bool | str | np.ndarray]:
         tracking_error = self.tracking_error_vector_deg(self.vehicle_state)
