@@ -23,7 +23,7 @@ class SACRewardConfig:
     control_effort_weight: float = 0.08
     delta_rate_weight: float = 0.02
     saturation_penalty: float = 0.15
-    hold_bonus_per_step: float = 0.18
+    hold_bonus_per_step: float = 0.28
     failure_penalty: float = 8.0
     task_scale_floor: float = 0.3
     delta_rate_ref_deg_s: float = 600.0
@@ -84,7 +84,7 @@ class SACControlEnv:
 
         self.rad = 57.2958
         self.rl_decision_interval = max(1, int(round(self.time_config.rl_dt / self.time_config.control_dt)))
-        self.stable_hold_required = 20
+        self.stable_hold_required = 300
         self.abnormal_done_reasons = {"numerical_stop", "state_limit", "allocator_failure"}
         self.abnormal_config = {"raw_reward_min": -1000.0, "tracking_error_max": 100.0}
 
@@ -317,7 +317,7 @@ class SACControlEnv:
 
     def inside_success_band(self, vehicle_state) -> bool:
         e_alpha, e_beta, e_mu = np.abs(self.tracking_error_vector_deg(vehicle_state))
-        return bool(e_alpha < 1.0 and e_beta < 0.5 and e_mu < 1.0)
+        return bool(e_alpha < 0.1 and e_beta < 0.05 and e_mu < 0.1)
 
     def _compute_reward(
         self,
