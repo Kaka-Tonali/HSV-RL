@@ -31,35 +31,74 @@ def fanin_init(module: nn.Module) -> None:
 
 
 class ReplayBuffer:
-    def __init__(self, state_dim: int, action_dim: int, capacity: int = 1_000_000) -> None:
+    def __init__(
+        self,
+        state_dim: int,
+        action_dim: int,
+        capacity: int = 1_000_000,
+        storage_device: str | torch.device = "cpu",
+    ) -> None:
         self.capacity = int(capacity)
         self.state_dim = int(state_dim)
         self.action_dim = int(action_dim)
-        self.states = np.zeros((self.capacity, self.state_dim), dtype=np.float32)
-        self.actions = np.zeros((self.capacity, self.action_dim), dtype=np.float32)
-        self.rewards = np.zeros((self.capacity, 1), dtype=np.float32)
-        self.next_states = np.zeros((self.capacity, self.state_dim), dtype=np.float32)
-        self.dones = np.zeros((self.capacity, 1), dtype=np.float32)
+        self.storage_device = torch.device(storage_device)
+        self.states = torch.zeros((self.capacity, self.state_dim), dtype=torch.float32, device=self.storage_device)
+        self.actions = torch.zeros((self.capacity, self.action_dim), dtype=torch.float32, device=self.storage_device)
+        self.rewards = torch.zeros((self.capacity, 1), dtype=torch.float32, device=self.storage_device)
+        self.next_states = torch.zeros((self.capacity, self.state_dim), dtype=torch.float32, device=self.storage_device)
+        self.dones = torch.zeros((self.capacity, 1), dtype=torch.float32, device=self.storage_device)
         self.position = 0
         self.size = 0
 
     def push(self, state: np.ndarray, action: np.ndarray, reward: float, next_state: np.ndarray, done: bool) -> None:
-        self.states[self.position] = np.asarray(state, dtype=np.float32)
-        self.actions[self.position] = np.asarray(action, dtype=np.float32)
+        self.states[self.position] = torch.as_tensor(state, dtype=torch.float32, device=self.storage_device)
+        self.actions[self.position] = torch.as_tensor(action, dtype=torch.float32, device=self.storage_device)
         self.rewards[self.position, 0] = float(reward)
-        self.next_states[self.position] = np.asarray(next_state, dtype=np.float32)
+        self.next_states[self.position] = torch.as_tensor(next_state, dtype=torch.float32, device=self.storage_device)
         self.dones[self.position, 0] = float(done)
         self.position = (self.position + 1) % self.capacity
         self.size = min(self.size + 1, self.capacity)
 
+    def push_many(
+        self,
+        states: np.ndarray | torch.Tensor,
+        actions: np.ndarray | torch.Tensor,
+        rewards: np.ndarray | torch.Tensor,
+        next_states: np.ndarray | torch.Tensor,
+        dones: np.ndarray | torch.Tensor,
+    ) -> None:
+        states_t = torch.as_tensor(states, dtype=torch.float32, device=self.storage_device).reshape(-1, self.state_dim)
+        actions_t = torch.as_tensor(actions, dtype=torch.float32, device=self.storage_device).reshape(-1, self.action_dim)
+        rewards_t = torch.as_tensor(rewards, dtype=torch.float32, device=self.storage_device).reshape(-1, 1)
+        next_states_t = torch.as_tensor(next_states, dtype=torch.float32, device=self.storage_device).reshape(-1, self.state_dim)
+        dones_t = torch.as_tensor(dones, dtype=torch.float32, device=self.storage_device).reshape(-1, 1)
+        count = int(states_t.shape[0])
+        if count == 0:
+            return
+        if count > self.capacity:
+            states_t = states_t[-self.capacity :]
+            actions_t = actions_t[-self.capacity :]
+            rewards_t = rewards_t[-self.capacity :]
+            next_states_t = next_states_t[-self.capacity :]
+            dones_t = dones_t[-self.capacity :]
+            count = self.capacity
+        indices = (torch.arange(count, device=self.storage_device) + self.position) % self.capacity
+        self.states.index_copy_(0, indices, states_t)
+        self.actions.index_copy_(0, indices, actions_t)
+        self.rewards.index_copy_(0, indices, rewards_t)
+        self.next_states.index_copy_(0, indices, next_states_t)
+        self.dones.index_copy_(0, indices, dones_t)
+        self.position = (self.position + count) % self.capacity
+        self.size = min(self.size + count, self.capacity)
+
     def sample(self, batch_size: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        indices = np.random.randint(0, self.size, size=int(batch_size))
+        indices = torch.randint(0, self.size, (int(batch_size),), device=self.storage_device)
         return (
-            torch.as_tensor(self.states[indices], dtype=torch.float32, device=device),
-            torch.as_tensor(self.actions[indices], dtype=torch.float32, device=device),
-            torch.as_tensor(self.rewards[indices], dtype=torch.float32, device=device),
-            torch.as_tensor(self.next_states[indices], dtype=torch.float32, device=device),
-            torch.as_tensor(self.dones[indices], dtype=torch.float32, device=device),
+            self.states.index_select(0, indices).to(device),
+            self.actions.index_select(0, indices).to(device),
+            self.rewards.index_select(0, indices).to(device),
+            self.next_states.index_select(0, indices).to(device),
+            self.dones.index_select(0, indices).to(device),
         )
 
     def __len__(self) -> int:
@@ -145,6 +184,7 @@ class SACAgent:
         gamma: float = 0.99,
         tau: float = 0.005,
         target_entropy: float | None = None,
+        replay_storage_device: str | torch.device = "cpu",
         seed: int | None = None,
     ) -> None:
         set_global_seeds(seed)
@@ -167,7 +207,7 @@ class SACAgent:
         self.critic2_optimizer = optim.Adam(self.critic2.parameters(), lr=lr_critic)
         self.log_alpha = torch.zeros(1, dtype=torch.float32, requires_grad=True, device=device)
         self.alpha_optimizer = optim.Adam([self.log_alpha], lr=lr_alpha)
-        self.replay_buffer = ReplayBuffer(state_dim, action_dim, replay_size)
+        self.replay_buffer = ReplayBuffer(state_dim, action_dim, replay_size, storage_device=replay_storage_device)
 
     @property
     def alpha(self) -> torch.Tensor:
@@ -181,6 +221,15 @@ class SACAgent:
             else:
                 action, _ = self.actor.sample(state_tensor)
         return action.squeeze(0).cpu().numpy().astype(np.float32)
+
+    def select_action_batch(self, states: torch.Tensor, deterministic: bool = False) -> torch.Tensor:
+        state_tensor = torch.as_tensor(states, dtype=torch.float32, device=device)
+        with torch.no_grad():
+            if deterministic:
+                action = self.actor.deterministic(state_tensor)
+            else:
+                action, _ = self.actor.sample(state_tensor)
+        return action
 
     def update(self, batch_size: int) -> dict[str, float]:
         if len(self.replay_buffer) < batch_size:

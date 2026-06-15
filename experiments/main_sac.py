@@ -19,6 +19,9 @@ from hsv_rl.rl.sac.trainer import SACTrainingConfig, train_sac
 import draccus
 
 
+ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
+
+
 @dataclass
 class TrainingConfig:
     num_episodes: int = 12000
@@ -30,14 +33,20 @@ class TrainingConfig:
     batch_size: int = 256
     start_steps: int = 2_000
     updates_per_step: int = 1
+    updates_per_vector_step: int | None = None
     lr_actor: float = 3e-4
     lr_critic: float = 3e-4
     lr_alpha: float = 3e-4
     gamma: float = 0.99
     tau: float = 0.005
     deterministic: bool = False
-    scenario_mode: Literal["fixed", "stage1", "stage2"] = "stage2"
+    scenario_mode: ScenarioMode = "stage2"
     action_smoothing: float = 0.0
+    env_backend: Literal["cpu_single", "gpu_batch"] = "gpu_batch"
+    num_envs: int = 1
+    device: str | None = None
+    init_model_dir: str | None = None
+    model_save_interval_vector_steps: int | None = 50
 
 
 @dataclass
@@ -49,7 +58,7 @@ class EvaluationConfig:
     state_dim: int | None = None
     action_dim: int = 3
     hidden_dim: int = 256
-    scenario_mode: Literal["fixed", "stage1", "stage2"] = "stage2"
+    scenario_mode: ScenarioMode = "stage2"
     action_smoothing: float = 0.0
 
 
@@ -116,6 +125,7 @@ def build_training_config(config: MainConfig) -> SACTrainingConfig:
         batch_size=config.training.batch_size,
         start_steps=config.training.start_steps,
         updates_per_step=config.training.updates_per_step,
+        updates_per_vector_step=config.training.updates_per_vector_step,
         lr_actor=config.training.lr_actor,
         lr_critic=config.training.lr_critic,
         lr_alpha=config.training.lr_alpha,
@@ -124,6 +134,11 @@ def build_training_config(config: MainConfig) -> SACTrainingConfig:
         deterministic=config.training.deterministic,
         scenario_mode=config.training.scenario_mode,
         action_smoothing=config.training.action_smoothing,
+        env_backend=config.training.env_backend,
+        num_envs=config.training.num_envs,
+        device=config.training.device,
+        init_model_dir=config.training.init_model_dir,
+        model_save_interval_vector_steps=config.training.model_save_interval_vector_steps,
         model_dir=config.paths.model_dir,
         results_dir=config.paths.results_dir,
         save_interval=config.save_interval,

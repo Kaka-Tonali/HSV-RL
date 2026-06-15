@@ -11,6 +11,9 @@ from hsv_rl.rl.sac.agent import SACAgent
 from hsv_rl.rl.sac.env import SACControlEnv
 
 
+ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
+
+
 @dataclass
 class SACEvaluationConfig:
     model_dir: str = "models/sac/default"
@@ -22,7 +25,7 @@ class SACEvaluationConfig:
     state_dim: int | None = None
     action_dim: int = 3
     hidden_dim: int = 256
-    scenario_mode: Literal["fixed", "stage1", "stage2"] = "stage2"
+    scenario_mode: ScenarioMode = "stage2"
     action_smoothing: float = 0.0
 
 

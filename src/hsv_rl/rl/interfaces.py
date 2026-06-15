@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
+import torch
 
 
 @dataclass
@@ -12,6 +13,14 @@ class ActionBatch:
     values: np.ndarray | None = None
     log_probs: np.ndarray | None = None
     extras: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class BatchedEnvStep:
+    states: torch.Tensor
+    rewards: torch.Tensor
+    dones: torch.Tensor
+    infos: dict[str, torch.Tensor] = field(default_factory=dict)
 
 
 @runtime_checkable

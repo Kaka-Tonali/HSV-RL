@@ -6,8 +6,12 @@ from typing import Literal
 import numpy as np
 
 from hsv_rl.control.config import DEFAULT_PARAM_SCALES, controller_parameters_from_state
+from hsv_rl.core.command import ReferenceCommand
 from hsv_rl.rl.hsv_env_base import BaseHSVControlEnv
 from hsv_rl.simulation.config import TimeConfig
+
+
+ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
 
 
 @dataclass
@@ -58,7 +62,7 @@ class SACControlEnv(BaseHSVControlEnv):
         time_config: TimeConfig | None = None,
         delta_limit_deg: float = 30.0,
         action_smoothing: float = 0.0,
-        scenario_mode: Literal["fixed", "stage1", "stage2"] = "stage2",
+        scenario_mode: ScenarioMode = "stage2",
         results_dir: str | None = None,
         save_abnormal_episodes: bool = True,
         reward_config: SACRewardConfig | None = None,
@@ -80,6 +84,9 @@ class SACControlEnv(BaseHSVControlEnv):
             save_abnormal_episodes=save_abnormal_episodes,
             terminate_on_success=terminate_on_success,
         )
+        self.piecewise_switch_step = max(1, self.max_rl_steps // 2)
+        self.piecewise_second_reference_deg: tuple[float, float, float] | None = None
+        self.piecewise_reference_switched = False
         self.reset()
 
     def _generate_stage1_scenario(self) -> tuple[float, float, float, float, float, float]:
@@ -102,12 +109,55 @@ class SACControlEnv(BaseHSVControlEnv):
             float(np.random.uniform(0.0, 2.0)),
         )
 
+    def _generate_stage2_mixed_scenario(self) -> tuple[float, float, float, float, float, float]:
+        alpha0 = float(np.random.uniform(1.0, 8.0))
+        beta0 = float(np.random.uniform(-2.0, 2.0))
+        mu0 = float(np.random.uniform(0.0, 6.0))
+        alpha_ref = float(np.clip(alpha0 + np.random.choice([-1.0, 1.0]) * np.random.uniform(2.0, 5.0), 0.0, 11.0))
+        mu_ref = float(np.clip(mu0 + np.random.choice([-1.0, 1.0]) * np.random.uniform(1.5, 4.0), -2.0, 9.0))
+        return (alpha_ref, 0.0, mu_ref, alpha0, beta0, mu0)
+
+    def _generate_stage3_piecewise_scenario(self) -> tuple[float, float, float, float, float, float]:
+        alpha0 = float(np.random.uniform(1.0, 8.0))
+        beta0 = float(np.random.uniform(-2.0, 2.0))
+        mu0 = float(np.random.uniform(0.0, 6.0))
+        alpha_ref_1 = float(np.clip(alpha0 + np.random.uniform(2.0, 5.0), 0.0, 11.0))
+        mu_ref_1 = float(np.clip(mu0 + np.random.uniform(1.5, 4.0), -2.0, 9.0))
+        alpha_ref_2 = float(np.clip(alpha_ref_1 - np.random.uniform(2.0, 5.0), 0.0, 11.0))
+        mu_ref_2 = float(np.clip(mu_ref_1 - np.random.uniform(1.5, 4.0), -2.0, 9.0))
+        self.piecewise_second_reference_deg = (alpha_ref_2, 0.0, mu_ref_2)
+        return (alpha_ref_1, 0.0, mu_ref_1, alpha0, beta0, mu0)
+
     def _generate_random_scenario(self) -> tuple[float, float, float, float, float, float]:
         if self.scenario_mode == "fixed":
             return self._deterministic_scenario()
         if self.scenario_mode == "stage1":
             return self._generate_stage1_scenario()
+        if self.scenario_mode == "stage2_mixed":
+            return self._generate_stage2_mixed_scenario()
+        if self.scenario_mode == "stage3_piecewise":
+            return self._generate_stage3_piecewise_scenario()
         return self._generate_stage2_scenario()
+
+    def _apply_piecewise_switch(self) -> None:
+        if self.scenario_mode != "stage3_piecewise" or self.piecewise_reference_switched:
+            return
+        if self.rl_step_count < self.piecewise_switch_step or self.piecewise_second_reference_deg is None:
+            return
+        self.reference = ReferenceCommand.from_degrees(*self.piecewise_second_reference_deg)
+        self.piecewise_reference_switched = True
+        self.prev_e_Alpha = self.reference.Alpha_Ref - self.vehicle_state.Alpha
+        self.prev_e_Beta = self.reference.Beta_Ref - self.vehicle_state.Beta
+        self.prev_e_Mu = self.reference.Mu_Ref - self.vehicle_state.Mu
+        self.prev_error_norm = self.compute_tracking_error_norm(self.vehicle_state)
+        self.reward_task_scale = max(self.prev_error_norm, self.reward_config.task_scale_floor)
+        self.initial_error_deg = self.tracking_error_vector_deg(self.vehicle_state)
+        self.base_initial_error_deg = self.tracking_error_vector_deg(self.base_vehicle_state)
+        self.max_overshoot_by_axis = np.zeros(3, dtype=np.float32)
+        self.base_max_overshoot_by_axis = np.zeros(3, dtype=np.float32)
+
+    def _success_allowed(self) -> bool:
+        return self.scenario_mode != "stage3_piecewise" or self.piecewise_reference_switched
 
     def reset(
         self,
@@ -115,11 +165,15 @@ class SACControlEnv(BaseHSVControlEnv):
         scenario_override: tuple[float, float, float, float, float, float] | None = None,
     ) -> np.ndarray:
         self._reset_common_episode_state(episode_index)
+        self.piecewise_second_reference_deg = None
+        self.piecewise_reference_switched = False
         self.last_action = np.zeros(3, dtype=np.float32)
         self.last_deltas_rad = np.zeros(3, dtype=np.float64)
         self.last_delta_rate_deg_s = np.zeros(3, dtype=np.float64)
 
         scenario = scenario_override or (self._deterministic_scenario() if self.deterministic else self._generate_random_scenario())
+        if self.scenario_mode == "stage3_piecewise" and self.piecewise_second_reference_deg is None:
+            self.piecewise_second_reference_deg = (scenario[0], scenario[1], scenario[2])
         self._reset_vehicle_scenario(scenario)
         self._reset_common_metric_buffers(self.reward_config.task_scale_floor)
         self.control_efforts: list[float] = []
@@ -390,13 +444,14 @@ class SACControlEnv(BaseHSVControlEnv):
             self._record_history(reward, raw_reward, rl_cost, base_cost, delta_rate_scalar)
             self.sim_step_count += 1
 
-            if self.inside_success_band(self.vehicle_state):
+            success_allowed = self._success_allowed()
+            if success_allowed and self.inside_success_band(self.vehicle_state):
                 self.stable_hold_count += 1
                 if self.success_step_index is None:
                     self.success_step_index = self.sim_step_count
             else:
                 self.stable_hold_count = 0
-            if self.stable_hold_count >= self.stable_hold_required:
+            if success_allowed and self.stable_hold_count >= self.stable_hold_required:
                 self.done_reason = "success"
                 if self.terminate_on_success:
                     done = True
@@ -408,6 +463,8 @@ class SACControlEnv(BaseHSVControlEnv):
             done = True
             if self.done_reason != "success":
                 self.done_reason = "time_limit"
+        if not done:
+            self._apply_piecewise_switch()
         if done and self.history.get("done_reason"):
             self.history["done_reason"][-1] = self.done_reason or ""
             self._maybe_save_abnormal_episode()
