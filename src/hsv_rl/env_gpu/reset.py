@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+import torch
+
+from hsv_rl.env_gpu.atmosphere import batched_atmosphere
+from hsv_rl.env_gpu.state import BatchedVehicleState
+
+
+RAD = 57.2958
+
+
+def _rand(
+    num_envs: int,
+    low: float,
+    high: float,
+    *,
+    device: torch.device,
+    dtype: torch.dtype,
+    generator: torch.Generator | None,
+) -> torch.Tensor:
+    return torch.empty(num_envs, device=device, dtype=dtype).uniform_(low, high, generator=generator)
+
+
+def _random_sign(
+    num_envs: int,
+    *,
+    device: torch.device,
+    dtype: torch.dtype,
+    generator: torch.Generator | None,
+) -> torch.Tensor:
+    draws = _rand(num_envs, 0.0, 1.0, device=device, dtype=dtype, generator=generator)
+    return torch.where(draws < 0.5, torch.full_like(draws, -1.0), torch.ones_like(draws))
+
+
+def _sample_stage2_mixed_scenarios(
+    num_envs: int,
+    *,
+    device: torch.device,
+    dtype: torch.dtype,
+    generator: torch.Generator | None,
+) -> torch.Tensor:
+    scenarios = torch.empty((num_envs, 6), device=device, dtype=dtype)
+    alpha0 = _rand(num_envs, 1.0, 8.0, device=device, dtype=dtype, generator=generator)
+    beta0 = _rand(num_envs, -2.0, 2.0, device=device, dtype=dtype, generator=generator)
+    mu0 = _rand(num_envs, 0.0, 6.0, device=device, dtype=dtype, generator=generator)
+    alpha_delta = _rand(num_envs, 2.0, 5.0, device=device, dtype=dtype, generator=generator)
+    mu_delta = _rand(num_envs, 1.5, 4.0, device=device, dtype=dtype, generator=generator)
+    alpha_ref = torch.clamp(
+        alpha0 + _random_sign(num_envs, device=device, dtype=dtype, generator=generator) * alpha_delta,
+        min=0.0,
+        max=11.0,
+    )
+    mu_ref = torch.clamp(
+        mu0 + _random_sign(num_envs, device=device, dtype=dtype, generator=generator) * mu_delta,
+        min=-2.0,
+        max=9.0,
+    )
+    scenarios[:, 0] = alpha_ref
+    scenarios[:, 1] = 0.0
+    scenarios[:, 2] = mu_ref
+    scenarios[:, 3] = alpha0
+    scenarios[:, 4] = beta0
+    scenarios[:, 5] = mu0
+    return scenarios
+
+
+def sample_sac_piecewise_scenarios(
+    num_envs: int,
+    *,
+    deterministic: bool,
+    scenario_mode: str,
+    device: torch.device,
+    dtype: torch.dtype,
+    generator: torch.Generator | None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    scenarios = torch.empty((num_envs, 6), device=device, dtype=dtype)
+    if deterministic or scenario_mode == "fixed":
+        scenarios[:, 0] = 8.0
+        scenarios[:, 1] = 0.0
+        scenarios[:, 2] = 4.0
+        scenarios[:, 3] = 0.0
+        scenarios[:, 4] = 1.0
+        scenarios[:, 5] = 0.0
+        return scenarios, scenarios[:, :3] / RAD
+
+    alpha0 = _rand(num_envs, 1.0, 8.0, device=device, dtype=dtype, generator=generator)
+    beta0 = _rand(num_envs, -2.0, 2.0, device=device, dtype=dtype, generator=generator)
+    mu0 = _rand(num_envs, 0.0, 6.0, device=device, dtype=dtype, generator=generator)
+    alpha_ref_1 = torch.clamp(
+        alpha0 + _rand(num_envs, 2.0, 5.0, device=device, dtype=dtype, generator=generator),
+        min=0.0,
+        max=11.0,
+    )
+    mu_ref_1 = torch.clamp(
+        mu0 + _rand(num_envs, 1.5, 4.0, device=device, dtype=dtype, generator=generator),
+        min=-2.0,
+        max=9.0,
+    )
+    alpha_ref_2 = torch.clamp(
+        alpha_ref_1 - _rand(num_envs, 2.0, 5.0, device=device, dtype=dtype, generator=generator),
+        min=0.0,
+        max=11.0,
+    )
+    mu_ref_2 = torch.clamp(
+        mu_ref_1 - _rand(num_envs, 1.5, 4.0, device=device, dtype=dtype, generator=generator),
+        min=-2.0,
+        max=9.0,
+    )
+    scenarios[:, 0] = alpha_ref_1
+    scenarios[:, 1] = 0.0
+    scenarios[:, 2] = mu_ref_1
+    scenarios[:, 3] = alpha0
+    scenarios[:, 4] = beta0
+    scenarios[:, 5] = mu0
+    second_reference = torch.stack((alpha_ref_2, torch.zeros_like(alpha_ref_2), mu_ref_2), dim=-1) / RAD
+    return scenarios, second_reference
+
+
+def sample_sac_scenarios(
+    num_envs: int,
+    *,
+    deterministic: bool,
+    scenario_mode: str,
+    device: torch.device,
+    dtype: torch.dtype,
+    generator: torch.Generator | None,
+) -> torch.Tensor:
+    scenarios = torch.empty((num_envs, 6), device=device, dtype=dtype)
+    if deterministic or scenario_mode == "fixed":
+        scenarios[:, 0] = 8.0
+        scenarios[:, 1] = 0.0
+        scenarios[:, 2] = 4.0
+        scenarios[:, 3] = 0.0
+        scenarios[:, 4] = 1.0
+        scenarios[:, 5] = 0.0
+        return scenarios
+
+    if scenario_mode == "stage1":
+        scenarios[:, 0] = 8.0
+        scenarios[:, 1] = 0.0
+        scenarios[:, 2] = 4.0
+        scenarios[:, 3] = _rand(num_envs, 0.0, 2.0, device=device, dtype=dtype, generator=generator)
+        scenarios[:, 4] = _rand(num_envs, -1.0, 1.0, device=device, dtype=dtype, generator=generator)
+        scenarios[:, 5] = _rand(num_envs, 0.0, 1.5, device=device, dtype=dtype, generator=generator)
+        return scenarios
+    if scenario_mode == "stage2_mixed":
+        return _sample_stage2_mixed_scenarios(num_envs, device=device, dtype=dtype, generator=generator)
+    if scenario_mode == "stage3_piecewise":
+        piecewise_scenarios, _second_reference = sample_sac_piecewise_scenarios(
+            num_envs,
+            deterministic=deterministic,
+            scenario_mode=scenario_mode,
+            device=device,
+            dtype=dtype,
+            generator=generator,
+        )
+        return piecewise_scenarios
+
+    scenarios[:, 0] = _rand(num_envs, 6.0, 9.0, device=device, dtype=dtype, generator=generator)
+    scenarios[:, 1] = 0.0
+    scenarios[:, 2] = _rand(num_envs, 5.0, 6.0, device=device, dtype=dtype, generator=generator)
+    scenarios[:, 3] = _rand(num_envs, 0.0, 3.0, device=device, dtype=dtype, generator=generator)
+    scenarios[:, 4] = _rand(num_envs, -2.0, 2.0, device=device, dtype=dtype, generator=generator)
+    scenarios[:, 5] = _rand(num_envs, 0.0, 2.0, device=device, dtype=dtype, generator=generator)
+    return scenarios
+
+
+def vehicle_state_from_scenarios(scenarios_deg: torch.Tensor) -> tuple[BatchedVehicleState, torch.Tensor]:
+    num_envs = scenarios_deg.shape[0]
+    device = scenarios_deg.device
+    dtype = scenarios_deg.dtype
+    zeros = torch.zeros(num_envs, device=device, dtype=dtype)
+    velocity = torch.full((num_envs,), 5000.0, device=device, dtype=dtype)
+    altitude = torch.full((num_envs,), 45000.0, device=device, dtype=dtype)
+    sound_speed, rho, _g = batched_atmosphere(altitude)
+    reference = scenarios_deg[:, :3] / RAD
+    vehicle_state = BatchedVehicleState(
+        Time=zeros.clone(),
+        V=velocity,
+        Alpha=scenarios_deg[:, 3] / RAD,
+        Beta=scenarios_deg[:, 4] / RAD,
+        Mu=scenarios_deg[:, 5] / RAD,
+        Gamma=zeros.clone(),
+        Chi=zeros.clone(),
+        p=zeros.clone(),
+        q=zeros.clone(),
+        r=zeros.clone(),
+        X=zeros.clone(),
+        Y=zeros.clone(),
+        Z=altitude,
+        Ma=velocity / sound_speed,
+        rho=rho,
+    )
+    return vehicle_state, reference

@@ -26,6 +26,7 @@ def test_sac_short_train_save_load_evaluate(tmp_path):
             results_dir=str(results_dir),
             deterministic=True,
             scenario_mode="fixed",
+            env_backend="cpu_single",
             verbose=False,
             seed=123,
         )
