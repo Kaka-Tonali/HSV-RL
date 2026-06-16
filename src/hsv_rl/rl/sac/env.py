@@ -25,6 +25,11 @@ class SACRewardConfig:
     failure_penalty: float = 8.0
     task_scale_floor: float = 0.3
     delta_rate_ref_deg_s: float = 600.0
+    hold_rate_weight: float = 0.2
+    hold_rate_ref_deg_s: float = 100.0
+    hold_alpha_gate_deg: float = 0.3
+    hold_beta_gate_deg: float = 0.15
+    hold_mu_gate_deg: float = 0.3
     step_reward_min: float = -10.0
     step_reward_max: float = 3.0
 
@@ -62,6 +67,9 @@ class SACControlEnv(BaseHSVControlEnv):
         time_config: TimeConfig | None = None,
         delta_limit_deg: float = 30.0,
         action_smoothing: float = 0.0,
+        use_actuator_model: bool = False,
+        actuator_tau: float = 0.08,
+        delta_rate_limit_deg_s: float = 120.0,
         scenario_mode: ScenarioMode = "stage2",
         results_dir: str | None = None,
         save_abnormal_episodes: bool = True,
@@ -69,10 +77,14 @@ class SACControlEnv(BaseHSVControlEnv):
         terminate_on_success: bool = True,
     ) -> None:
         self.action_smoothing = float(np.clip(action_smoothing, 0.0, 0.99))
+        self.use_actuator_model = bool(use_actuator_model)
+        self.actuator_tau = float(max(actuator_tau, 1e-6))
+        self.delta_rate_limit_deg_s = float(max(delta_rate_limit_deg_s, 0.0))
+        self.delta_rate_limit_rad_s = float(np.deg2rad(self.delta_rate_limit_deg_s))
         self.scenario_mode = scenario_mode
         self.reward_config = reward_config or SACRewardConfig()
         self.stable_hold_required = 300
-        self.success_band_deg = (0.1, 0.05, 0.1)
+        self.success_band_deg = (0.05, 0.01, 0.05)
         self.abnormal_config = {"raw_reward_min": -1000.0, "tracking_error_max": 100.0}
 
         self._init_common_hsv(
@@ -275,12 +287,22 @@ class SACControlEnv(BaseHSVControlEnv):
     def is_saturated(self) -> bool:
         return bool(np.any(np.abs(self.last_deltas_rad) > 0.95 * self.delta_limit_rad))
 
+    def inside_hold_gate(self, vehicle_state) -> bool:
+        cfg = self.reward_config
+        e_alpha, e_beta, e_mu = np.abs(self.tracking_error_vector_deg(vehicle_state))
+        return bool(
+            e_alpha < cfg.hold_alpha_gate_deg
+            and e_beta < cfg.hold_beta_gate_deg
+            and e_mu < cfg.hold_mu_gate_deg
+        )
+
     def _compute_reward(
         self,
         rl_cost: float,
         prev_error_norm: float,
         saturated: bool,
         inside_success_band: bool,
+        inside_hold_gate: bool,
         delta_rate_deg_s: float,
         done_reason: str | None,
     ) -> float:
@@ -290,10 +312,13 @@ class SACControlEnv(BaseHSVControlEnv):
         normalized_progress = (prev_error_norm - rl_cost) / task_scale
         control_effort = self.control_effort() / (3.0 * self.delta_limit_rad)
         rate_effort = delta_rate_deg_s / cfg.delta_rate_ref_deg_s
+        hold_rate_effort = (delta_rate_deg_s / max(cfg.hold_rate_ref_deg_s, 1e-6)) ** 2
         reward = -cfg.error_penalty_weight * normalized_error
         reward += cfg.progress_weight * normalized_progress
         reward -= cfg.control_effort_weight * control_effort
         reward -= cfg.delta_rate_weight * rate_effort
+        if inside_hold_gate:
+            reward -= cfg.hold_rate_weight * hold_rate_effort
         if saturated:
             reward -= cfg.saturation_penalty
         if inside_success_band:
@@ -369,6 +394,7 @@ class SACControlEnv(BaseHSVControlEnv):
             "tracking_error_deg": tracking_error,
             "control_effort": self.control_effort(),
             "delta_rate": float(np.mean(np.abs(self.last_delta_rate_deg_s))),
+            "inside_hold_gate": self.inside_hold_gate(self.vehicle_state),
             "done_reason": self.done_reason or "",
             "saturated": self.is_saturated(),
             "success": self.done_reason == "success",
@@ -383,7 +409,12 @@ class SACControlEnv(BaseHSVControlEnv):
         clipped_action = np.clip(action_array[:3], -1.0, 1.0).astype(np.float32)
         target_deltas_rad = clipped_action.astype(np.float64) * self.delta_limit_rad
         prev_deltas_rad = self.last_deltas_rad.copy()
-        if self.action_smoothing > 0.0:
+        if self.use_actuator_model:
+            max_delta_change = self.delta_rate_limit_rad_s * self.time_config.rl_dt
+            delta_next = prev_deltas_rad + (self.time_config.rl_dt / self.actuator_tau) * (target_deltas_rad - prev_deltas_rad)
+            delta_change = np.clip(delta_next - prev_deltas_rad, -max_delta_change, max_delta_change)
+            applied_deltas_rad = prev_deltas_rad + delta_change
+        elif self.action_smoothing > 0.0:
             applied_deltas_rad = self.action_smoothing * prev_deltas_rad + (1.0 - self.action_smoothing) * target_deltas_rad
         else:
             applied_deltas_rad = target_deltas_rad
@@ -419,11 +450,13 @@ class SACControlEnv(BaseHSVControlEnv):
 
             rl_cost = self.compute_tracking_error_norm(self.vehicle_state)
             base_cost = self.compute_tracking_error_norm(self.base_vehicle_state)
+            inside_band = self.inside_success_band(self.vehicle_state)
             raw_reward = self._compute_reward(
                 rl_cost=rl_cost,
                 prev_error_norm=self.prev_error_norm,
                 saturated=self.is_saturated(),
-                inside_success_band=self.inside_success_band(self.vehicle_state),
+                inside_success_band=inside_band,
+                inside_hold_gate=self.inside_hold_gate(self.vehicle_state),
                 delta_rate_deg_s=delta_rate_scalar,
                 done_reason=self.done_reason,
             )
@@ -445,7 +478,7 @@ class SACControlEnv(BaseHSVControlEnv):
             self.sim_step_count += 1
 
             success_allowed = self._success_allowed()
-            if success_allowed and self.inside_success_band(self.vehicle_state):
+            if success_allowed and inside_band:
                 self.stable_hold_count += 1
                 if self.success_step_index is None:
                     self.success_step_index = self.sim_step_count

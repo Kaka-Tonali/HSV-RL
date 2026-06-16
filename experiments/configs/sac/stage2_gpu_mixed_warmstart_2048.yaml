@@ -1,28 +1,43 @@
-mode: train
+mode: both
 paths:
   run_name: stage2_gpu_mixed_warmstart_2048
 training:
   env_backend: gpu_batch
-  num_envs: 2048
+  num_envs: 4096
   device: cuda
-  num_episodes: 120000
-  max_rl_steps: 200
+  num_episodes: 200000
+  max_rl_steps: 400
   hidden_dim: 256
   replay_size: 1000000
   batch_size: 4096
   start_steps: 0
   updates_per_step: 1
-  updates_per_vector_step: 16
+  updates_per_vector_step: 32
   deterministic: false
   scenario_mode: stage2_mixed
-  action_smoothing: 0.1
+  action_smoothing: 0.6
+  use_actuator_model: true
+  actuator_tau: 0.08
+  delta_rate_limit_deg_s: 180.0
+  terminate_on_success: true
   init_model_dir: models/sac_stable
   model_save_interval_vector_steps: 50
 evaluation:
   num_episodes: 10
   max_rl_steps: 200
-  duration_s: 30.0
+  duration_s: 10.0
   scenario_mode: stage2_mixed
+  deterministic: false
+  action_smoothing: 0.6
+  use_actuator_model: true
+  actuator_tau: 0.08
+  delta_rate_limit_deg_s: 180.0
+reward:
+  hold_rate_weight: 0.15
+  hold_rate_ref_deg_s: 100.0
+  hold_alpha_gate_deg: 0.3
+  hold_beta_gate_deg: 0.15
+  hold_mu_gate_deg: 0.3
 save_interval: 100
 log_interval: 10
 verbose: true

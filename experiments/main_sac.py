@@ -13,6 +13,7 @@ SRC_ROOT = PROJECT_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
+from hsv_rl.rl.sac.env import SACRewardConfig
 from hsv_rl.rl.sac.evaluator import SACEvaluationConfig, evaluate_sac
 from hsv_rl.rl.sac.trainer import SACTrainingConfig, train_sac
 
@@ -42,6 +43,10 @@ class TrainingConfig:
     deterministic: bool = False
     scenario_mode: ScenarioMode = "stage2"
     action_smoothing: float = 0.0
+    use_actuator_model: bool = False
+    actuator_tau: float = 0.08
+    delta_rate_limit_deg_s: float = 120.0
+    terminate_on_success: bool = True
     env_backend: Literal["cpu_single", "gpu_batch"] = "gpu_batch"
     num_envs: int = 1
     device: str | None = None
@@ -60,6 +65,9 @@ class EvaluationConfig:
     hidden_dim: int = 256
     scenario_mode: ScenarioMode = "stage2"
     action_smoothing: float = 0.0
+    use_actuator_model: bool = False
+    actuator_tau: float = 0.08
+    delta_rate_limit_deg_s: float = 120.0
 
 
 @dataclass
@@ -87,6 +95,7 @@ class MainConfig:
     mode: Literal["train", "evaluate", "both"] = "train"
     training: TrainingConfig = field(default_factory=TrainingConfig)
     evaluation: EvaluationConfig = field(default_factory=EvaluationConfig)
+    reward: SACRewardConfig = field(default_factory=SACRewardConfig)
     paths: PathConfig = field(default_factory=PathConfig)
     save_interval: int = 100
     log_interval: int = 10
@@ -134,6 +143,11 @@ def build_training_config(config: MainConfig) -> SACTrainingConfig:
         deterministic=config.training.deterministic,
         scenario_mode=config.training.scenario_mode,
         action_smoothing=config.training.action_smoothing,
+        use_actuator_model=config.training.use_actuator_model,
+        actuator_tau=config.training.actuator_tau,
+        delta_rate_limit_deg_s=config.training.delta_rate_limit_deg_s,
+        terminate_on_success=config.training.terminate_on_success,
+        reward_config=config.reward,
         env_backend=config.training.env_backend,
         num_envs=config.training.num_envs,
         device=config.training.device,
@@ -164,6 +178,10 @@ def build_evaluation_config(config: MainConfig) -> SACEvaluationConfig:
         hidden_dim=hidden_dim,
         scenario_mode=config.evaluation.scenario_mode,
         action_smoothing=config.evaluation.action_smoothing,
+        use_actuator_model=config.evaluation.use_actuator_model,
+        actuator_tau=config.evaluation.actuator_tau,
+        delta_rate_limit_deg_s=config.evaluation.delta_rate_limit_deg_s,
+        reward_config=config.reward,
     )
 
 

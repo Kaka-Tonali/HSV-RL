@@ -8,7 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from hsv_rl.env_gpu import BatchedSACDirectEnv
-from hsv_rl.rl.sac.env import SACControlEnv
+from hsv_rl.rl.sac.env import SACControlEnv, SACRewardConfig
 from hsv_rl.rl.sac.trainer import SACTrainingConfig, train_sac
 
 
@@ -31,6 +31,32 @@ def test_batched_sac_fixed_scene_tracks_cpu_direct_path():
         assert gpu_done == cpu_done
         if gpu_done:
             break
+
+
+def test_sac_actuator_model_limits_cpu_and_batched_gpu_delta_rate():
+    kwargs = {
+        "max_rl_steps": 5,
+        "deterministic": True,
+        "scenario_mode": "fixed",
+        "use_actuator_model": True,
+        "actuator_tau": 0.08,
+        "delta_rate_limit_deg_s": 120.0,
+    }
+    cpu_env = SACControlEnv(save_abnormal_episodes=False, **kwargs)
+    gpu_env = BatchedSACDirectEnv(num_envs=1, device="cpu", **kwargs)
+    cpu_env.reset(episode_index=0)
+    gpu_env.reset()
+
+    action = np.asarray([1.0, -1.0, 0.5], dtype=np.float32)
+    _cpu_next, _cpu_reward, _cpu_done, cpu_info = cpu_env.step(action)
+    gpu_step = gpu_env.step(torch.as_tensor(action, dtype=torch.float32).unsqueeze(0))
+
+    cpu_deltas_deg = cpu_info["deltas_deg"]
+    gpu_deltas_deg = gpu_step.infos["deltas_deg"].squeeze(0).detach().cpu().numpy()
+    np.testing.assert_allclose(gpu_deltas_deg, cpu_deltas_deg, atol=1e-4, rtol=1e-4)
+    assert float(np.max(np.abs(cpu_env.last_delta_rate_deg_s))) <= 120.0 + 1e-4
+    assert float(gpu_env.last_delta_rate_deg_s.abs().max().detach().cpu().item()) <= 120.0 + 1e-4
+    assert np.max(np.abs(cpu_deltas_deg)) <= 6.0 + 1e-4
 
 
 def test_batched_sac_done_reset_mask_returns_finite_states():
@@ -114,6 +140,11 @@ def test_sac_gpu_batch_short_train_save(tmp_path):
             results_dir=str(results_dir),
             deterministic=True,
             scenario_mode="fixed",
+            use_actuator_model=True,
+            actuator_tau=0.08,
+            delta_rate_limit_deg_s=120.0,
+            terminate_on_success=False,
+            reward_config=SACRewardConfig(hold_rate_weight=0.15),
             verbose=False,
             seed=123,
         )

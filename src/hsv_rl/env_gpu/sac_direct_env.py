@@ -8,6 +8,7 @@ from hsv_rl.env_gpu.config import BatchedEnvConfig, BatchedSACEpisodeMetrics, Ba
 from hsv_rl.env_gpu.dynamics import batched_actual_moment, batched_step_dynamics, stop_reason_codes
 from hsv_rl.env_gpu.reset import sample_sac_piecewise_scenarios, sample_sac_scenarios, vehicle_state_from_scenarios
 from hsv_rl.env_gpu.reward import (
+    inside_hold_gate,
     inside_success_band,
     tracking_error_deg,
     tracking_error_norm,
@@ -38,6 +39,9 @@ class BatchedSACDirectEnv:
         deterministic: bool = False,
         scenario_mode: str = "stage2",
         action_smoothing: float = 0.0,
+        use_actuator_model: bool = False,
+        actuator_tau: float = 0.08,
+        delta_rate_limit_deg_s: float = 120.0,
         delta_limit_deg: float = 30.0,
         dynamics_dt: float = 0.001,
         control_dt: float = 0.005,
@@ -62,6 +66,9 @@ class BatchedSACDirectEnv:
             deterministic=deterministic,
             scenario_mode=scenario_mode,
             action_smoothing=float(max(0.0, min(0.99, action_smoothing))),
+            use_actuator_model=bool(use_actuator_model),
+            actuator_tau=float(max(actuator_tau, 1e-6)),
+            delta_rate_limit_deg_s=float(max(delta_rate_limit_deg_s, 0.0)),
             terminate_on_success=terminate_on_success,
             seed=seed,
         )
@@ -73,7 +80,7 @@ class BatchedSACDirectEnv:
         self.delta_limit_rad = float(torch.deg2rad(torch.tensor(self.config.delta_limit_deg)).item())
         self.rl_decision_interval = max(1, int(round(self.config.rl_dt / self.config.control_dt)))
         self.vehicle_updates_per_control_step = max(1, int(round(self.config.control_dt / self.config.dynamics_dt)))
-        self.success_band_deg = (0.1, 0.05, 0.1)
+        self.success_band_deg = (0.05, 0.01, 0.05)
         self.stable_hold_required = 300
         self.piecewise_switch_step = max(1, int(self.config.max_rl_steps) // 2)
         self._completed_metrics: list[BatchedSACEpisodeMetrics] = []
@@ -265,7 +272,12 @@ class BatchedSACDirectEnv:
         clipped_action = torch.clamp(action_tensor[:, :3], -1.0, 1.0)
         target_deltas = clipped_action * self.delta_limit_rad
         prev_deltas = self.last_deltas_rad.clone()
-        if self.config.action_smoothing > 0.0:
+        if self.config.use_actuator_model:
+            max_delta_change = self.config.delta_rate_limit_deg_s * 0.017453292519943295 * self.config.rl_dt
+            delta_next = prev_deltas + (self.config.rl_dt / self.config.actuator_tau) * (target_deltas - prev_deltas)
+            delta_change = torch.clamp(delta_next - prev_deltas, -max_delta_change, max_delta_change)
+            applied_deltas = prev_deltas + delta_change
+        elif self.config.action_smoothing > 0.0:
             applied_deltas = self.config.action_smoothing * prev_deltas + (1.0 - self.config.action_smoothing) * target_deltas
         else:
             applied_deltas = target_deltas
@@ -305,6 +317,7 @@ class BatchedSACDirectEnv:
 
             rl_cost = tracking_error_norm(self.vehicle_state, self.reference)
             band = inside_success_band(self.vehicle_state, self.reference, self.success_band_deg)
+            hold_gate = inside_hold_gate(self.vehicle_state, self.reference, self.reward_config)
             success_allowed = self._success_allowed(active)
             reward, raw_reward = compute_sac_reward(
                 rl_cost=rl_cost,
@@ -313,6 +326,7 @@ class BatchedSACDirectEnv:
                 delta_rate_deg_s=delta_rate_scalar,
                 saturated=saturated,
                 inside_band=band,
+                inside_hold_gate=hold_gate,
                 done_reason_code=self.done_reason_code,
                 reward_task_scale=self.reward_task_scale,
                 delta_limit_rad=self.delta_limit_rad,
@@ -359,6 +373,7 @@ class BatchedSACDirectEnv:
             "tracking_error_deg": tracking_error_deg(self.vehicle_state, self.reference),
             "control_effort": control_effort,
             "delta_rate": delta_rate_scalar,
+            "inside_hold_gate": inside_hold_gate(self.vehicle_state, self.reference, self.reward_config).to(self.dtype),
             "done_reason_code": step_reason,
             "saturated": saturated.to(self.dtype),
             "success": (step_reason == 4).to(self.dtype),

@@ -30,6 +30,9 @@ class BatchedEnvConfig:
     deterministic: bool = False
     scenario_mode: str = "stage2"
     action_smoothing: float = 0.0
+    use_actuator_model: bool = False
+    actuator_tau: float = 0.08
+    delta_rate_limit_deg_s: float = 120.0
     terminate_on_success: bool = True
     seed: int | None = None
 
@@ -45,6 +48,11 @@ class BatchedSACRewardConfig:
     failure_penalty: float = 8.0
     task_scale_floor: float = 0.3
     delta_rate_ref_deg_s: float = 600.0
+    hold_rate_weight: float = 0.2
+    hold_rate_ref_deg_s: float = 100.0
+    hold_alpha_gate_deg: float = 0.3
+    hold_beta_gate_deg: float = 0.15
+    hold_mu_gate_deg: float = 0.3
     step_reward_min: float = -10.0
     step_reward_max: float = 3.0
 
