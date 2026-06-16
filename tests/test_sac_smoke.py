@@ -7,6 +7,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from hsv_rl.rl.sac.evaluator import SACEvaluationConfig, evaluate_sac
+from hsv_rl.rl.sac.env import SACRewardConfig
 from hsv_rl.rl.sac.trainer import SACTrainingConfig, train_sac
 
 
@@ -27,6 +28,11 @@ def test_sac_short_train_save_load_evaluate(tmp_path):
             deterministic=True,
             scenario_mode="fixed",
             env_backend="cpu_single",
+            use_actuator_model=True,
+            actuator_tau=0.08,
+            delta_rate_limit_deg_s=120.0,
+            terminate_on_success=False,
+            reward_config=SACRewardConfig(hold_rate_weight=0.15),
             verbose=False,
             seed=123,
         )
@@ -48,6 +54,10 @@ def test_sac_short_train_save_load_evaluate(tmp_path):
             hidden_dim=32,
             results_dir=str(eval_dir),
             scenario_mode="fixed",
+            use_actuator_model=True,
+            actuator_tau=0.08,
+            delta_rate_limit_deg_s=120.0,
+            reward_config=SACRewardConfig(hold_rate_weight=0.15),
         )
     )
     assert metrics is not None

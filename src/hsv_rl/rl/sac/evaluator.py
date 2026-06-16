@@ -8,7 +8,7 @@ import pandas as pd
 
 from hsv_rl.rl.evaluation import BaseEvaluator
 from hsv_rl.rl.sac.agent import SACAgent
-from hsv_rl.rl.sac.env import SACControlEnv
+from hsv_rl.rl.sac.env import SACControlEnv, SACRewardConfig
 
 
 ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
@@ -27,6 +27,10 @@ class SACEvaluationConfig:
     hidden_dim: int = 256
     scenario_mode: ScenarioMode = "stage2"
     action_smoothing: float = 0.0
+    use_actuator_model: bool = False
+    actuator_tau: float = 0.08
+    delta_rate_limit_deg_s: float = 120.0
+    reward_config: SACRewardConfig | None = None
 
 
 class SACEvaluator(BaseEvaluator):
@@ -43,6 +47,10 @@ class SACEvaluator(BaseEvaluator):
             deterministic=config.deterministic,
             scenario_mode=config.scenario_mode,
             action_smoothing=config.action_smoothing,
+            use_actuator_model=config.use_actuator_model,
+            actuator_tau=config.actuator_tau,
+            delta_rate_limit_deg_s=config.delta_rate_limit_deg_s,
+            reward_config=config.reward_config,
             results_dir=config.results_dir,
             save_abnormal_episodes=True,
             terminate_on_success=False,

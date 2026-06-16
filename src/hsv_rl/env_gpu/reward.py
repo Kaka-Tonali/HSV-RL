@@ -34,6 +34,15 @@ def inside_success_band(vehicle_state: BatchedVehicleState, reference: torch.Ten
     return (errors[:, 0] < band_deg[0]) & (errors[:, 1] < band_deg[1]) & (errors[:, 2] < band_deg[2])
 
 
+def inside_hold_gate(vehicle_state: BatchedVehicleState, reference: torch.Tensor, config: BatchedSACRewardConfig) -> torch.Tensor:
+    errors = tracking_error_deg(vehicle_state, reference).abs()
+    return (
+        (errors[:, 0] < config.hold_alpha_gate_deg)
+        & (errors[:, 1] < config.hold_beta_gate_deg)
+        & (errors[:, 2] < config.hold_mu_gate_deg)
+    )
+
+
 def compute_sac_reward(
     *,
     rl_cost: torch.Tensor,
@@ -42,6 +51,7 @@ def compute_sac_reward(
     delta_rate_deg_s: torch.Tensor,
     saturated: torch.Tensor,
     inside_band: torch.Tensor,
+    inside_hold_gate: torch.Tensor,
     done_reason_code: torch.Tensor,
     reward_task_scale: torch.Tensor,
     delta_limit_rad: float,
@@ -52,10 +62,12 @@ def compute_sac_reward(
     normalized_progress = (prev_error_norm - rl_cost) / task_scale
     normalized_control = control_effort / (3.0 * delta_limit_rad)
     normalized_rate = delta_rate_deg_s / config.delta_rate_ref_deg_s
+    normalized_hold_rate = (delta_rate_deg_s / max(config.hold_rate_ref_deg_s, 1e-6)).pow(2)
     reward = -config.error_penalty_weight * normalized_error
     reward = reward + config.progress_weight * normalized_progress
     reward = reward - config.control_effort_weight * normalized_control
     reward = reward - config.delta_rate_weight * normalized_rate
+    reward = torch.where(inside_hold_gate, reward - config.hold_rate_weight * normalized_hold_rate, reward)
     reward = torch.where(saturated, reward - config.saturation_penalty, reward)
     reward = torch.where(inside_band, reward + config.hold_bonus_per_step, reward)
     abnormal = (done_reason_code == 1) | (done_reason_code == 2)

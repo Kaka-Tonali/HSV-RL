@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -11,9 +11,10 @@ import torch
 from tqdm import tqdm
 
 from hsv_rl.env_gpu import BatchedSACDirectEnv
+from hsv_rl.env_gpu.config import BatchedSACRewardConfig
 from hsv_rl.rl.common import ensure_directories, mean_stats, save_training_artifacts
 from hsv_rl.rl.sac.agent import SACAgent, device as sac_device, set_global_seeds
-from hsv_rl.rl.sac.env import SACControlEnv
+from hsv_rl.rl.sac.env import SACControlEnv, SACRewardConfig
 
 
 ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
@@ -39,6 +40,11 @@ class SACTrainingConfig:
     deterministic: bool = False
     scenario_mode: ScenarioMode = "stage2"
     action_smoothing: float = 0.0
+    use_actuator_model: bool = False
+    actuator_tau: float = 0.08
+    delta_rate_limit_deg_s: float = 120.0
+    terminate_on_success: bool = True
+    reward_config: SACRewardConfig | None = None
     env_backend: Literal["cpu_single", "gpu_batch"] = "gpu_batch"
     num_envs: int = 1
     device: str | None = None
@@ -135,6 +141,7 @@ class SACTrainer:
         set_global_seeds(config.seed)
         ensure_directories(config.model_dir, config.results_dir)
         self.torch_device = self._resolve_device(config.device)
+        reward_config = config.reward_config or SACRewardConfig()
         if config.env_backend == "gpu_batch":
             self.env = BatchedSACDirectEnv(
                 num_envs=config.num_envs,
@@ -143,6 +150,11 @@ class SACTrainer:
                 deterministic=config.deterministic,
                 scenario_mode=config.scenario_mode,
                 action_smoothing=config.action_smoothing,
+                use_actuator_model=config.use_actuator_model,
+                actuator_tau=config.actuator_tau,
+                delta_rate_limit_deg_s=config.delta_rate_limit_deg_s,
+                terminate_on_success=config.terminate_on_success,
+                reward_config=BatchedSACRewardConfig(**asdict(reward_config)),
                 seed=config.seed,
             )
             initial_state = self.env.reset()
@@ -154,6 +166,11 @@ class SACTrainer:
                 deterministic=config.deterministic,
                 scenario_mode=config.scenario_mode,
                 action_smoothing=config.action_smoothing,
+                use_actuator_model=config.use_actuator_model,
+                actuator_tau=config.actuator_tau,
+                delta_rate_limit_deg_s=config.delta_rate_limit_deg_s,
+                reward_config=reward_config,
+                terminate_on_success=config.terminate_on_success,
                 results_dir=config.results_dir,
             )
             initial_state = self.env.reset(episode_index=0)
