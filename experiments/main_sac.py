@@ -46,12 +46,14 @@ class TrainingConfig:
     use_actuator_model: bool = False
     actuator_tau: float = 0.08
     delta_rate_limit_deg_s: float = 120.0
+    success_delta_rate_limit_deg_s: float = 5.0
     terminate_on_success: bool = True
     env_backend: Literal["cpu_single", "gpu_batch"] = "gpu_batch"
     num_envs: int = 1
     device: str | None = None
     init_model_dir: str | None = None
     model_save_interval_vector_steps: int | None = 50
+    eval_freq: int | None = 1000
 
 
 @dataclass
@@ -68,6 +70,7 @@ class EvaluationConfig:
     use_actuator_model: bool = False
     actuator_tau: float = 0.08
     delta_rate_limit_deg_s: float = 120.0
+    success_delta_rate_limit_deg_s: float = 5.0
 
 
 @dataclass
@@ -146,6 +149,7 @@ def build_training_config(config: MainConfig) -> SACTrainingConfig:
         use_actuator_model=config.training.use_actuator_model,
         actuator_tau=config.training.actuator_tau,
         delta_rate_limit_deg_s=config.training.delta_rate_limit_deg_s,
+        success_delta_rate_limit_deg_s=config.training.success_delta_rate_limit_deg_s,
         terminate_on_success=config.training.terminate_on_success,
         reward_config=config.reward,
         env_backend=config.training.env_backend,
@@ -153,6 +157,7 @@ def build_training_config(config: MainConfig) -> SACTrainingConfig:
         device=config.training.device,
         init_model_dir=config.training.init_model_dir,
         model_save_interval_vector_steps=config.training.model_save_interval_vector_steps,
+        eval_freq=config.training.eval_freq,
         model_dir=config.paths.model_dir,
         results_dir=config.paths.results_dir,
         save_interval=config.save_interval,
@@ -181,6 +186,7 @@ def build_evaluation_config(config: MainConfig) -> SACEvaluationConfig:
         use_actuator_model=config.evaluation.use_actuator_model,
         actuator_tau=config.evaluation.actuator_tau,
         delta_rate_limit_deg_s=config.evaluation.delta_rate_limit_deg_s,
+        success_delta_rate_limit_deg_s=config.evaluation.success_delta_rate_limit_deg_s,
         reward_config=config.reward,
     )
 
