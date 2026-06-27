@@ -20,9 +20,22 @@ def tracking_error_deg(vehicle_state: BatchedVehicleState, reference: torch.Tens
     )
 
 
-def tracking_error_norm(vehicle_state: BatchedVehicleState, reference: torch.Tensor) -> torch.Tensor:
+def tracking_error_norm(
+    vehicle_state: BatchedVehicleState,
+    reference: torch.Tensor,
+    config: BatchedSACRewardConfig,
+) -> torch.Tensor:
     errors = tracking_error_deg(vehicle_state, reference)
-    return torch.sqrt((errors[:, 0] / 8.0).pow(2) + (errors[:, 1] / 3.0).pow(2) + (errors[:, 2] / 6.0).pow(2))
+    scales = torch.as_tensor(
+        [
+            max(config.hold_alpha_gate_deg, 1e-6),
+            max(config.hold_beta_gate_deg, 1e-6),
+            max(config.hold_mu_gate_deg, 1e-6),
+        ],
+        device=errors.device,
+        dtype=errors.dtype,
+    )
+    return torch.sqrt((errors / scales).pow(2).mean(dim=-1))
 
 
 def tracking_error_sum_deg(vehicle_state: BatchedVehicleState, reference: torch.Tensor) -> torch.Tensor:

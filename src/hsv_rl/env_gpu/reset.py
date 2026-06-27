@@ -32,6 +32,16 @@ def _random_sign(
     return torch.where(draws < 0.5, torch.full_like(draws, -1.0), torch.ones_like(draws))
 
 
+def _rand_between(
+    low: torch.Tensor,
+    high: torch.Tensor,
+    *,
+    generator: torch.Generator | None,
+) -> torch.Tensor:
+    draws = torch.empty_like(low).uniform_(0.0, 1.0, generator=generator)
+    return low + draws * (high - low)
+
+
 def _sample_stage2_mixed_scenarios(
     num_envs: int,
     *,
@@ -40,21 +50,42 @@ def _sample_stage2_mixed_scenarios(
     generator: torch.Generator | None,
 ) -> torch.Tensor:
     scenarios = torch.empty((num_envs, 6), device=device, dtype=dtype)
-    alpha0 = _rand(num_envs, 1.0, 8.0, device=device, dtype=dtype, generator=generator)
-    beta0 = _rand(num_envs, -2.0, 2.0, device=device, dtype=dtype, generator=generator)
-    mu0 = _rand(num_envs, 0.0, 6.0, device=device, dtype=dtype, generator=generator)
-    alpha_delta = _rand(num_envs, 2.0, 5.0, device=device, dtype=dtype, generator=generator)
-    mu_delta = _rand(num_envs, 1.5, 4.0, device=device, dtype=dtype, generator=generator)
-    alpha_ref = torch.clamp(
-        alpha0 + _random_sign(num_envs, device=device, dtype=dtype, generator=generator) * alpha_delta,
-        min=0.0,
-        max=11.0,
+    one = torch.ones(num_envs, device=device, dtype=dtype)
+
+    alpha_delta = _rand(num_envs, 3.0, 6.0, device=device, dtype=dtype, generator=generator)
+    alpha_sign = _random_sign(num_envs, device=device, dtype=dtype, generator=generator)
+    alpha0_low = torch.where(alpha_sign > 0.0, one, torch.maximum(one, alpha_delta))
+    alpha0_high = torch.where(
+        alpha_sign > 0.0,
+        torch.minimum(torch.full_like(alpha_delta, 8.0), 11.0 - alpha_delta),
+        torch.full_like(alpha_delta, 8.0),
     )
-    mu_ref = torch.clamp(
-        mu0 + _random_sign(num_envs, device=device, dtype=dtype, generator=generator) * mu_delta,
-        min=-2.0,
-        max=9.0,
+    alpha0 = _rand_between(alpha0_low, alpha0_high, generator=generator)
+    alpha_ref = alpha0 + alpha_sign * alpha_delta
+
+    beta0 = _random_sign(num_envs, device=device, dtype=dtype, generator=generator) * _rand(
+        num_envs,
+        1.0,
+        2.0,
+        device=device,
+        dtype=dtype,
+        generator=generator,
     )
+
+    mu_delta = _rand(num_envs, 2.0, 5.0, device=device, dtype=dtype, generator=generator)
+    mu_sign = _random_sign(num_envs, device=device, dtype=dtype, generator=generator)
+    mu0_low = torch.where(
+        mu_sign > 0.0,
+        torch.zeros_like(mu_delta),
+        torch.maximum(torch.zeros_like(mu_delta), mu_delta - 2.0),
+    )
+    mu0_high = torch.where(
+        mu_sign > 0.0,
+        torch.minimum(torch.full_like(mu_delta, 6.0), 9.0 - mu_delta),
+        torch.full_like(mu_delta, 6.0),
+    )
+    mu0 = _rand_between(mu0_low, mu0_high, generator=generator)
+    mu_ref = mu0 + mu_sign * mu_delta
     scenarios[:, 0] = alpha_ref
     scenarios[:, 1] = 0.0
     scenarios[:, 2] = mu_ref

@@ -30,6 +30,7 @@ class SACEvaluationConfig:
     use_actuator_model: bool = False
     actuator_tau: float = 0.08
     delta_rate_limit_deg_s: float = 120.0
+    success_delta_rate_limit_deg_s: float = 5.0
     reward_config: SACRewardConfig | None = None
 
 
@@ -50,6 +51,7 @@ class SACEvaluator(BaseEvaluator):
             use_actuator_model=config.use_actuator_model,
             actuator_tau=config.actuator_tau,
             delta_rate_limit_deg_s=config.delta_rate_limit_deg_s,
+            success_delta_rate_limit_deg_s=config.success_delta_rate_limit_deg_s,
             reward_config=config.reward_config,
             results_dir=config.results_dir,
             save_abnormal_episodes=True,

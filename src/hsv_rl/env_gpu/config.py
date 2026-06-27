@@ -33,6 +33,7 @@ class BatchedEnvConfig:
     use_actuator_model: bool = False
     actuator_tau: float = 0.08
     delta_rate_limit_deg_s: float = 120.0
+    success_delta_rate_limit_deg_s: float = 5.0
     terminate_on_success: bool = True
     seed: int | None = None
 

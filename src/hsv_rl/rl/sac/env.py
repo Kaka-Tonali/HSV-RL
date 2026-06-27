@@ -70,6 +70,7 @@ class SACControlEnv(BaseHSVControlEnv):
         use_actuator_model: bool = False,
         actuator_tau: float = 0.08,
         delta_rate_limit_deg_s: float = 120.0,
+        success_delta_rate_limit_deg_s: float = 5.0,
         scenario_mode: ScenarioMode = "stage2",
         results_dir: str | None = None,
         save_abnormal_episodes: bool = True,
@@ -81,6 +82,7 @@ class SACControlEnv(BaseHSVControlEnv):
         self.actuator_tau = float(max(actuator_tau, 1e-6))
         self.delta_rate_limit_deg_s = float(max(delta_rate_limit_deg_s, 0.0))
         self.delta_rate_limit_rad_s = float(np.deg2rad(self.delta_rate_limit_deg_s))
+        self.success_delta_rate_limit_deg_s = float(max(success_delta_rate_limit_deg_s, 0.0))
         self.scenario_mode = scenario_mode
         self.reward_config = reward_config or SACRewardConfig()
         self.stable_hold_required = 300
@@ -122,11 +124,23 @@ class SACControlEnv(BaseHSVControlEnv):
         )
 
     def _generate_stage2_mixed_scenario(self) -> tuple[float, float, float, float, float, float]:
-        alpha0 = float(np.random.uniform(1.0, 8.0))
-        beta0 = float(np.random.uniform(-2.0, 2.0))
-        mu0 = float(np.random.uniform(0.0, 6.0))
-        alpha_ref = float(np.clip(alpha0 + np.random.choice([-1.0, 1.0]) * np.random.uniform(2.0, 5.0), 0.0, 11.0))
-        mu_ref = float(np.clip(mu0 + np.random.choice([-1.0, 1.0]) * np.random.uniform(1.5, 4.0), -2.0, 9.0))
+        alpha_delta = float(np.random.uniform(3.0, 6.0))
+        alpha_sign = float(np.random.choice([-1.0, 1.0]))
+        if alpha_sign > 0.0:
+            alpha0 = float(np.random.uniform(1.0, min(8.0, 11.0 - alpha_delta)))
+        else:
+            alpha0 = float(np.random.uniform(max(1.0, alpha_delta), 8.0))
+        alpha_ref = alpha0 + alpha_sign * alpha_delta
+
+        beta0 = float(np.random.choice([-1.0, 1.0]) * np.random.uniform(1.0, 2.0))
+
+        mu_delta = float(np.random.uniform(2.0, 5.0))
+        mu_sign = float(np.random.choice([-1.0, 1.0]))
+        if mu_sign > 0.0:
+            mu0 = float(np.random.uniform(0.0, min(6.0, 9.0 - mu_delta)))
+        else:
+            mu0 = float(np.random.uniform(max(0.0, mu_delta - 2.0), 6.0))
+        mu_ref = mu0 + mu_sign * mu_delta
         return (alpha_ref, 0.0, mu_ref, alpha0, beta0, mu0)
 
     def _generate_stage3_piecewise_scenario(self) -> tuple[float, float, float, float, float, float]:
@@ -170,6 +184,19 @@ class SACControlEnv(BaseHSVControlEnv):
 
     def _success_allowed(self) -> bool:
         return self.scenario_mode != "stage3_piecewise" or self.piecewise_reference_switched
+
+    def compute_tracking_error_norm(self, vehicle_state) -> float:
+        cfg = self.reward_config
+        scales = np.asarray(
+            [
+                max(cfg.hold_alpha_gate_deg, 1e-6),
+                max(cfg.hold_beta_gate_deg, 1e-6),
+                max(cfg.hold_mu_gate_deg, 1e-6),
+            ],
+            dtype=np.float64,
+        )
+        normalized_errors = self.tracking_error_vector_deg(vehicle_state).astype(np.float64) / scales
+        return float(np.sqrt(np.mean(np.square(normalized_errors))))
 
     def reset(
         self,
@@ -286,6 +313,9 @@ class SACControlEnv(BaseHSVControlEnv):
 
     def is_saturated(self) -> bool:
         return bool(np.any(np.abs(self.last_deltas_rad) > 0.95 * self.delta_limit_rad))
+
+    def inside_success_delta_rate_gate(self) -> bool:
+        return bool(np.max(np.abs(self.last_delta_rate_deg_s)) <= self.success_delta_rate_limit_deg_s)
 
     def inside_hold_gate(self, vehicle_state) -> bool:
         cfg = self.reward_config
@@ -478,13 +508,14 @@ class SACControlEnv(BaseHSVControlEnv):
             self.sim_step_count += 1
 
             success_allowed = self._success_allowed()
-            if success_allowed and inside_band:
+            inside_success_gate = success_allowed and inside_band and self.inside_success_delta_rate_gate()
+            if inside_success_gate:
                 self.stable_hold_count += 1
-                if self.success_step_index is None:
-                    self.success_step_index = self.sim_step_count
             else:
                 self.stable_hold_count = 0
-            if success_allowed and self.stable_hold_count >= self.stable_hold_required:
+            if inside_success_gate and self.stable_hold_count >= self.stable_hold_required:
+                if self.success_step_index is None:
+                    self.success_step_index = self.sim_step_count
                 self.done_reason = "success"
                 if self.terminate_on_success:
                     done = True
