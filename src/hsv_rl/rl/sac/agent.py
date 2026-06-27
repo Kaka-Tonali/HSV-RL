@@ -1,3 +1,10 @@
+"""Soft Actor-Critic networks, replay storage, and update logic.
+
+This module is intentionally self-contained: the trainer owns environment
+interaction, while the agent owns policy/value networks, replay sampling,
+temperature learning, checkpoint IO, and action selection.
+"""
+
 from __future__ import annotations
 
 import os
@@ -31,6 +38,8 @@ def fanin_init(module: nn.Module) -> None:
 
 
 class ReplayBuffer:
+    """Fixed-size circular replay buffer for single or batched SAC rollouts."""
+
     def __init__(
         self,
         state_dim: int,
@@ -67,6 +76,7 @@ class ReplayBuffer:
         next_states: np.ndarray | torch.Tensor,
         dones: np.ndarray | torch.Tensor,
     ) -> None:
+        """Append one vector step of transitions from the GPU batch backend."""
         states_t = torch.as_tensor(states, dtype=torch.float32, device=self.storage_device).reshape(-1, self.state_dim)
         actions_t = torch.as_tensor(actions, dtype=torch.float32, device=self.storage_device).reshape(-1, self.action_dim)
         rewards_t = torch.as_tensor(rewards, dtype=torch.float32, device=self.storage_device).reshape(-1, 1)
@@ -106,6 +116,8 @@ class ReplayBuffer:
 
 
 class SquashedGaussianActor(nn.Module):
+    """Gaussian policy with tanh squashing for normalized surface commands."""
+
     def __init__(self, state_dim: int, action_dim: int, hidden_dim: int = 256) -> None:
         super().__init__()
         self.net = nn.Sequential(
@@ -144,6 +156,8 @@ class SquashedGaussianActor(nn.Module):
 
 
 class QNetwork(nn.Module):
+    """State-action value network used by SAC's twin-critic update."""
+
     def __init__(self, state_dim: int, action_dim: int, hidden_dim: int = 256) -> None:
         super().__init__()
         self.net = nn.Sequential(
@@ -172,6 +186,8 @@ class SACUpdateStats:
 
 
 class SACAgent:
+    """Owns SAC model components and implements the standard update equations."""
+
     def __init__(
         self,
         state_dim: int,
@@ -237,6 +253,8 @@ class SACAgent:
 
         states, actions, rewards, next_states, dones = self.replay_buffer.sample(batch_size)
         not_done = 1.0 - dones
+        # The entropy term is part of the target value, so alpha is detached here
+        # and optimized separately through alpha_loss below.
         with torch.no_grad():
             next_actions, next_log_probs = self.actor.sample(next_states)
             target_q1 = self.target_critic1(next_states, next_actions)
@@ -259,6 +277,7 @@ class SACAgent:
         torch.nn.utils.clip_grad_norm_(self.critic2.parameters(), 1.0)
         self.critic2_optimizer.step()
 
+        # Actor improvement uses newly sampled actions from the current policy.
         new_actions, log_probs = self.actor.sample(states)
         q1_new = self.critic1(states, new_actions)
         q2_new = self.critic2(states, new_actions)
@@ -270,6 +289,7 @@ class SACAgent:
         torch.nn.utils.clip_grad_norm_(self.actor.parameters(), 1.0)
         self.actor_optimizer.step()
 
+        # Automatic entropy tuning keeps exploration pressure tied to action dim.
         alpha_loss = -(self.log_alpha * (log_probs + self.target_entropy).detach()).mean()
         self.alpha_optimizer.zero_grad()
         alpha_loss.backward()

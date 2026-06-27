@@ -25,6 +25,8 @@ ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piec
 
 @dataclass
 class TrainingConfig:
+    """YAML-facing SAC training options."""
+
     num_episodes: int = 12000
     max_rl_steps: int = 200
     state_dim: int | None = None
@@ -58,6 +60,8 @@ class TrainingConfig:
 
 @dataclass
 class EvaluationConfig:
+    """YAML-facing SAC evaluation options."""
+
     num_episodes: int = 10
     deterministic: bool = True
     max_rl_steps: int = 200
@@ -75,6 +79,8 @@ class EvaluationConfig:
 
 @dataclass
 class PathConfig:
+    """Run-name based model, training-result, and evaluation directories."""
+
     run_name: str = "default"
     model_root: str = "models/sac"
     results_root: str = "results/sac"
@@ -95,6 +101,8 @@ class PathConfig:
 
 @dataclass
 class MainConfig:
+    """Top-level SAC experiment config decoded by draccus."""
+
     mode: Literal["train", "evaluate", "both"] = "train"
     training: TrainingConfig = field(default_factory=TrainingConfig)
     evaluation: EvaluationConfig = field(default_factory=EvaluationConfig)
@@ -127,6 +135,7 @@ def set_seed(seed: int | None) -> None:
 
 
 def build_training_config(config: MainConfig) -> SACTrainingConfig:
+    """Translate CLI/YAML config into the runtime trainer config."""
     return SACTrainingConfig(
         num_episodes=config.training.num_episodes,
         max_rl_steps=config.training.max_rl_steps,
@@ -168,6 +177,7 @@ def build_training_config(config: MainConfig) -> SACTrainingConfig:
 
 
 def build_evaluation_config(config: MainConfig) -> SACEvaluationConfig:
+    """Translate CLI/YAML config into the runtime evaluator config."""
     hidden_dim = config.evaluation.hidden_dim
     if config.mode == "both" and hidden_dim == EvaluationConfig.hidden_dim:
         hidden_dim = config.training.hidden_dim

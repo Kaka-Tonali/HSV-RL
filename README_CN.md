@@ -4,11 +4,11 @@
 
 仓库地址：<https://github.com/Kaka-Tonali/HSV-RL.git>
 
-HSV-RL 提供一个标准 Python 项目结构，用于运行三类实验：
+HSV-RL 是一个可复用的 Python 项目，主要支持三类实验：
 
-- 基准滑模控制与控制分配仿真；
-- PPO 控制器参数自适应训练与评估；
-- SAC 端到端舵面指令训练与评估。
+- 基准滑模控制 SMC 与控制分配仿真；
+- PPO 控制器参数自适应；
+- SAC 端到端舵面指令学习。
 
 核心运行时代码位于 `src/hsv_rl`，实验入口和 YAML 配置位于 `experiments`。
 
@@ -18,46 +18,20 @@ HSV-RL 提供一个标准 Python 项目结构，用于运行三类实验：
 - pip
 - 可运行 PyTorch 的 CPU 或 GPU 环境
 
-依赖项已写入 `pyproject.toml`：
-
-- `numpy`
-- `pandas`
-- `matplotlib`
-- `tqdm`
-- `torch`
-- `draccus`
+依赖已写入 `pyproject.toml`：`numpy`、`pandas`、`matplotlib`、`tqdm`、`torch`、`draccus`。
 
 ## 安装
-
-克隆项目：
 
 ```bash
 git clone https://github.com/Kaka-Tonali/HSV-RL.git
 cd HSV-RL
-```
-
-创建推荐的 Conda 环境：
-
-```bash
 conda create -n hsv_rl python=3.10 -y
 conda activate hsv_rl
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-如果只从项目根目录运行 `main_CA.py`、`main_rl_ca.py`、`main_sac_direct.py`，也可以不安装包；这些入口脚本会自动把 `src/` 加入 Python 路径。
-
-后续重新进入项目时，先激活环境：
-
-```bash
-conda activate hsv_rl
-```
-
-或直接运行：
-
-```bash
-conda run -n hsv_rl python main_CA.py --config_path experiments/configs/smc/smoke.yaml
-```
+如果只从仓库根目录运行 `main_smc.py`、`main_ppo.py`、`main_sac.py`，也可以不安装为 editable 包；这些入口脚本会自动把 `src/` 加入 `PYTHONPATH`。
 
 ## 快速开始
 
@@ -67,23 +41,51 @@ conda run -n hsv_rl python main_CA.py --config_path experiments/configs/smc/smok
 python -m pytest
 ```
 
-运行短时 SMC 仿真：
+运行 smoke 检查：
 
 ```bash
-python main_CA.py --config_path experiments/configs/smc/smoke.yaml
+python main_smc.py --config_path experiments/configs/smc/smoke.yaml
+python main_ppo.py --config_path experiments/configs/ppo/smoke.yaml
+python main_sac.py --config_path experiments/configs/sac/smoke.yaml
 ```
 
-运行 PPO smoke test：
+## 框架结构
 
-```bash
-python main_rl_ca.py --config_path experiments/configs/ppo/smoke.yaml
+整体调用链：
+
+```text
+YAML/CLI 配置
+  -> 实验入口
+  -> runner/trainer/evaluator
+  -> 环境或仿真 stepper
+  -> 控制器、控制分配、飞行动力学
+  -> CSV、轨迹、图像、模型 checkpoint
 ```
 
-运行 SAC smoke test：
+SMC 走经典控制链路：
 
-```bash
-python main_sac_direct.py --config_path experiments/configs/sac/smoke.yaml
+```text
+experiments/main_smc.py
+  -> SimulationRunner
+  -> SimulationStepper.control_step()
+  -> AdaptiveSMCController
+  -> ControlAllocator
+  -> physics.dynamics.step_dynamics()
 ```
+
+SAC 走直接舵面控制链路：
+
+```text
+experiments/main_sac.py
+  -> SACTrainer 或 SACEvaluator
+  -> SACControlEnv 或 BatchedSACDirectEnv
+  -> 直接输出升降舵/副翼/方向舵指令
+  -> 飞行动力学
+```
+
+`SACControlEnv` 是 CPU 环境，用于 CPU 训练、评估、完整轨迹导出、异常 episode 导出和 SMC baseline 对比。`BatchedSACDirectEnv` 是 torch 向量化 GPU batch 环境，用于大规模并行采样训练。两条路径的场景采样、奖励项、状态编码、动作解释和成功判定需要保持一致。
+
+当前 SAC observation 是 22 维，包含跟踪误差、误差导数、当前参考指令、当前姿态/角速度、飞行条件、上一时刻实际舵偏和归一化时间。
 
 ## 项目结构
 
@@ -100,32 +102,46 @@ HSV-RL/
   src/hsv_rl/
     core/           状态、指令、单位、飞行器参数
     physics/        大气、气动、动力学、积分器
-    control/        滑模控制与控制分配
+    control/        滑模控制器与控制分配
     simulation/     仿真运行、步进、记录、指标
+    env_gpu/        向量化 torch SAC 环境
     rl/
       ppo/          PPO 环境、智能体、训练器、评估器
       sac/          SAC 环境、智能体、训练器、评估器
     plotting/       图表与报告生成
-  tests/            smoke test 与架构测试
-  main_CA.py        SMC 根目录入口
-  main_rl_ca.py     PPO 根目录入口
-  main_sac_direct.py  SAC 根目录入口
+  main_smc.py       SMC 根目录入口
+  main_ppo.py       PPO 根目录入口
+  main_sac.py       SAC 根目录入口
 ```
 
-## 运行实验
+## SMC 基准仿真
 
-### SMC 仿真
-
-运行基准滑模控制与控制分配仿真：
+运行默认滑模控制仿真：
 
 ```bash
-python main_CA.py --config_path experiments/configs/smc/default.yaml
+python main_smc.py --config_path experiments/configs/smc/default.yaml
 ```
 
-常用配置：
+短链路检查使用 `experiments/configs/smc/smoke.yaml`。
 
-- `experiments/configs/smc/smoke.yaml`：快速链路检查。
-- `experiments/configs/smc/default.yaml`：30 秒基准仿真，默认生成图像。
+SMC 最常改的配置字段：
+
+```yaml
+time:
+  duration: 30.0      # 仿真秒数
+control:
+  delta_limit_deg: 30.0
+  alpha_ref_deg: 8.0
+  beta_ref_deg: 0.0
+  mu_ref_deg: 4.0
+vehicle:
+  velocity: 5000.0
+  altitude: 45000.0
+  alpha0_deg: 2.0
+paths:
+  run_name: default
+save_figures: true
+```
 
 默认输出：
 
@@ -136,83 +152,68 @@ results/smc/<run_name>/
   figures/
 ```
 
-### PPO
+## SAC 直接控制
 
-训练 PPO：
+训练 stage2 SAC：
 
 ```bash
-python main_rl_ca.py --config_path experiments/configs/ppo/train.yaml
+python main_sac.py --config_path experiments/configs/sac/stage2.yaml
 ```
 
 评估已训练模型：
 
 ```bash
-python main_rl_ca.py --config_path experiments/configs/ppo/eval.yaml
+python main_sac.py --config_path experiments/configs/sac/eval.yaml
 ```
 
-训练后立即评估：
+运行 mixed GPU-batch 实验：
 
 ```bash
-python main_rl_ca.py --config_path experiments/configs/ppo/both.yaml
+python main_sac.py --config_path experiments/configs/sac/stage2_mixed_gpu_4096_from_scratch.yaml
 ```
 
-常用配置：
+常用 SAC 配置：
 
-- `experiments/configs/ppo/smoke.yaml`：2 个 episode 的快速训练检查。
-- `experiments/configs/ppo/train.yaml`：完整训练配置。
-- `experiments/configs/ppo/eval.yaml`：评估配置。
-- `experiments/configs/ppo/both.yaml`：训练后评估。
+- `smoke.yaml`：短训练和短评估链路检查。
+- `stage1.yaml`：固定目标，随机初始姿态。
+- `stage2.yaml`：随机目标，随机初始姿态。
+- `stage2_mixed_gpu_4096_from_scratch.yaml`：当前 mixed 上下行 GPU batch 从零训练配置，`num_envs: 4096` 且 `init_model_dir: null`。
+- `eval.yaml`：CPU 评估配置。
 
-默认输出：
+关键 SAC 配置字段：
 
-```text
-results/ppo/<run_name>/
-  training_data.csv
-  training_summary.csv
-  figures/training/
-  abnormal_episodes/
-
-models/ppo/<run_name>/
-  actor.pt
-  critic.pt
-  best_actor.pt
-  best_critic.pt
-
-evaluation/ppo/<run_name>/
-  evaluation_summary.csv
-  detailed_trajectory.csv
-  figures/
+```yaml
+mode: both                    # train、evaluate 或 both
+paths:
+  run_name: my_run            # 输出和 checkpoint 目录后缀
+training:
+  env_backend: gpu_batch      # gpu_batch 或 cpu_single
+  num_envs: 4096              # gpu_batch 并行环境数量
+  num_episodes: 400000        # 完成的 episode 数，不是梯度步数
+  max_rl_steps: 400           # 每个 episode 的 SAC 决策步上限
+  batch_size: 4096            # replay buffer minibatch 大小
+  start_steps: 0              # 随机动作 warmup transition 数
+  updates_per_vector_step: 32 # 每个 vector step 后做多少次优化
+  scenario_mode: stage2_mixed # fixed、stage1、stage2、stage2_mixed、stage3_piecewise
+  use_actuator_model: true
+  actuator_tau: 0.08
+  delta_rate_limit_deg_s: 180.0
+  success_delta_rate_limit_deg_s: 30.0
+reward:
+  hold_alpha_gate_deg: 0.3
+  hold_beta_gate_deg: 0.15
+  hold_mu_gate_deg: 0.3
 ```
 
-### SAC
+SAC 动作与成功判定：
 
-训练 SAC：
+- policy 输出归一化 `[delta_e, delta_a, delta_r]`。
+- 环境把动作转成舵偏，并可叠加执行机构一阶滞后与舵偏速率限制。
+- dense reward 包含归一化跟踪误差、误差进展、舵面幅值、舵偏速率、hold gate 内的速率惩罚、饱和惩罚、hold 奖励和失败惩罚。
+- 成功需要进入严格姿态误差带，同时满足 `success_delta_rate_limit_deg_s`，并连续保持一段时间。
+- 评估使用 CPU `SACControlEnv`，会写出最终详细轨迹和多 episode 汇总。
 
-```bash
-python main_sac_direct.py --config_path experiments/configs/sac/stage1.yaml
-```
-
-评估已训练模型：
-
-```bash
-python main_sac_direct.py --config_path experiments/configs/sac/eval.yaml
-```
-
-训练后立即评估：
-
-```bash
-python main_sac_direct.py --config_path experiments/configs/sac/both.yaml
-```
-
-常用配置：
-
-- `experiments/configs/sac/smoke.yaml`：短训练与短评估链路检查。
-- `experiments/configs/sac/stage1.yaml`：固定目标，随机初始姿态。
-- `experiments/configs/sac/stage2.yaml`：随机目标，随机初始姿态。
-- `experiments/configs/sac/eval.yaml`：评估配置。
-- `experiments/configs/sac/both.yaml`：训练后评估。
-
-默认输出：
+默认 SAC 输出：
 
 ```text
 results/sac/<run_name>/
@@ -228,6 +229,7 @@ models/sac/<run_name>/
   target_critic1.pt
   target_critic2.pt
   temperature.pt
+  best/
 
 evaluation/sac/<run_name>/
   evaluation_summary.csv
@@ -235,54 +237,24 @@ evaluation/sac/<run_name>/
   figures/
 ```
 
-## 配置说明
+## PPO
 
-所有实验配置都在 `experiments/configs` 下。
+PPO 仍可用于控制器参数自适应：
 
-PPO 和 SAC 常用字段：
-
-```yaml
-mode: train        # train、evaluate 或 both
-paths:
-  run_name: smoke  # 控制输出目录名称
-training:
-  num_episodes: 2
-  max_rl_steps: 2
-evaluation:
-  num_episodes: 1
-  max_rl_steps: 2
-seed: 1
+```bash
+python main_ppo.py --config_path experiments/configs/ppo/train.yaml
+python main_ppo.py --config_path experiments/configs/ppo/eval.yaml
+python main_ppo.py --config_path experiments/configs/ppo/both.yaml
 ```
 
-SMC 常用字段：
+长实验前建议先运行 `experiments/configs/ppo/smoke.yaml`。
 
-```yaml
-time:
-  duration: 30.0
-control:
-  alpha_ref_deg: 8.0
-  beta_ref_deg: 0.0
-  mu_ref_deg: 4.0
-paths:
-  results_dir: results/smc
-  run_name: default
-save_figures: true
-```
+## 扩展建议
 
-每次新实验建议修改 `paths.run_name`：
-
-```yaml
-paths:
-  run_name: my_experiment
-```
-
-这样会生成类似下面的目录：
-
-```text
-results/ppo/my_experiment/
-models/ppo/my_experiment/
-evaluation/ppo/my_experiment/
-```
+- 新增 SMC 增益调度：优先改 `src/hsv_rl/control/config.py` 或传入 controller parameter state。
+- 新增 SAC curriculum：需要同时更新 `src/hsv_rl/rl/sac/env.py` 和 `src/hsv_rl/env_gpu/reset.py`。
+- 修改 SAC reward 或 success：需要同步 `src/hsv_rl/rl/sac/env.py`、`src/hsv_rl/env_gpu/sac_direct_env.py` 和 `src/hsv_rl/env_gpu/reward.py`。
+- 新增图表或报告：放在 `src/hsv_rl/plotting` 下。
 
 ## 测试
 
@@ -292,37 +264,30 @@ evaluation/ppo/my_experiment/
 python -m pytest
 ```
 
-测试覆盖包导入、实验入口、SMC smoke 仿真、PPO/SAC smoke 运行以及绘图报告生成。
+SAC 重点测试：
+
+```bash
+python -m pytest tests/test_sac_smoke.py tests/test_gpu_sac_env.py
+```
+
+语法与空白检查：
+
+```bash
+python -m compileall experiments src
+git diff --check
+```
 
 ## 常见问题
 
-### 找不到 `hsv_rl`
-
-请确认当前目录是项目根目录，或先安装为可编辑包：
+如果 Python 找不到 `hsv_rl`，请从仓库根目录运行命令，或先安装为 editable 包：
 
 ```bash
 python -m pip install -e ".[dev]"
 ```
 
-### 评估时找不到模型
+如果评估找不到模型，检查 `paths.run_name` 和 `paths.model_root` 是否指向训练时保存的 checkpoint 目录。
 
-检查评估配置中的 `paths.run_name` 是否与训练时一致。例如训练输出在 `models/ppo/smoke`，评估时也要使用：
-
-```yaml
-paths:
-  run_name: smoke
-```
-
-### 完整训练耗时很长
-
-第一次验证建议先运行 smoke 配置：
-
-```bash
-python main_rl_ca.py --config_path experiments/configs/ppo/smoke.yaml
-python main_sac_direct.py --config_path experiments/configs/sac/smoke.yaml
-```
-
-确认链路正常后，再扩大 `num_episodes`、`max_rl_steps` 等训练参数。
+如果 GPU 训练不稳定，先降低 `training.num_envs` 和 `training.num_episodes` 做 smoke，再查看 `training_summary.csv` 里的 `success_rate_last_100`、`divergence_rate_last_100`、`saturation_rate_last_100` 和 `abnormal_episodes`。
 
 ## License
 

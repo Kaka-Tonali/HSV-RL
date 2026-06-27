@@ -1,3 +1,10 @@
+"""Vectorized direct-surface SAC environment.
+
+This backend is optimized for large-scale GPU training. It mirrors the CPU
+`SACControlEnv` task definition but omits full trajectory export and the SMC
+baseline rollout so thousands of environments can step in parallel.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -28,6 +35,8 @@ DONE_REASON_STRINGS = {
 
 
 class BatchedSACDirectEnv:
+    """Torch-native SAC environment pool for direct control-surface commands."""
+
     state_dim = 22
 
     def __init__(
@@ -160,6 +169,7 @@ class BatchedSACDirectEnv:
         return metrics
 
     def _reset_mask(self, mask: torch.Tensor) -> None:
+        """Reset only environments selected by `mask`, preserving active states."""
         indices = torch.nonzero(mask, as_tuple=False).flatten()
         if indices.numel() == 0:
             return
@@ -235,6 +245,7 @@ class BatchedSACDirectEnv:
         self.max_overshoot_by_axis[indices] = 0.0
 
     def _apply_piecewise_switch(self, mask: torch.Tensor) -> None:
+        """Switch active stage3 environments to their second reference."""
         if self.config.scenario_mode != "stage3_piecewise":
             return
         switch_mask = mask & (~self.reference_switched) & (self.rl_step_count >= self.piecewise_switch_step)
@@ -264,6 +275,7 @@ class BatchedSACDirectEnv:
         return active & self.reference_switched
 
     def step(self, actions: torch.Tensor) -> BatchedEnvStep:
+        """Advance all environments by one SAC decision step."""
         action_tensor = torch.as_tensor(actions, device=self.device, dtype=self.dtype)
         if action_tensor.ndim == 1:
             action_tensor = action_tensor.unsqueeze(0)
@@ -272,6 +284,8 @@ class BatchedSACDirectEnv:
         if action_tensor.shape[1] < 3:
             action_tensor = torch.nn.functional.pad(action_tensor, (0, 3 - action_tensor.shape[1]))
         clipped_action = torch.clamp(action_tensor[:, :3], -1.0, 1.0)
+        # Policy actions are normalized surface positions. Optional actuator
+        # dynamics keep the executed deltas closer to a physical command path.
         target_deltas = clipped_action * self.delta_limit_rad
         prev_deltas = self.last_deltas_rad.clone()
         if self.config.use_actuator_model:
@@ -344,6 +358,8 @@ class BatchedSACDirectEnv:
             self.prev_error_norm = torch.where(active, rl_cost, self.prev_error_norm)
             self.sim_step_count = self.sim_step_count + active.to(torch.long)
 
+            # Keep success semantics aligned with the CPU environment: tight
+            # attitude band, smooth per-axis delta rate, and sustained hold.
             success_gate = active & band & success_allowed & success_rate_ok
             self.stable_hold_count = torch.where(
                 success_gate,
@@ -453,6 +469,7 @@ class BatchedSACDirectEnv:
         )
 
     def _encode_state(self) -> torch.Tensor:
+        """Encode the 22-D observation used by the SAC policy."""
         errors = torch.stack(
             (
                 self.reference[:, 0] - self.vehicle_state.Alpha,

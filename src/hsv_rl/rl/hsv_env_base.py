@@ -1,3 +1,5 @@
+"""Shared helpers for HSV reinforcement-learning control environments."""
+
 from __future__ import annotations
 
 import math
@@ -15,6 +17,8 @@ from hsv_rl.simulation.stepper import SimulationStepper
 
 
 class BaseHSVControlEnv:
+    """Common vehicle, baseline, metric, and abnormal-episode utilities."""
+
     success_band_deg: tuple[float, float, float] = (1.0, 0.5, 1.0)
 
     def _init_common_hsv(
@@ -28,6 +32,7 @@ class BaseHSVControlEnv:
         save_abnormal_episodes: bool,
         terminate_on_success: bool,
     ) -> None:
+        """Initialize reusable simulation objects for derived RL environments."""
         self.time_config = time_config or TimeConfig()
         self.max_rl_steps = int(max_rl_steps)
         self.deterministic = deterministic
@@ -81,6 +86,7 @@ class BaseHSVControlEnv:
         self.abnormal_episode_saved = False
 
     def _reset_vehicle_scenario(self, scenario: tuple[float, float, float, float, float, float]) -> None:
+        """Reset controlled and baseline vehicles from one degree-based scenario."""
         alpha_ref_deg, beta_ref_deg, mu_ref_deg, alpha0_deg, beta0_deg, mu0_deg = scenario
         self.reference = ReferenceCommand.from_degrees(alpha_ref_deg, beta_ref_deg, mu_ref_deg)
 
@@ -95,6 +101,7 @@ class BaseHSVControlEnv:
         self.base_stepper = self._build_stepper(self.base_vehicle_params)
 
     def _reset_common_metric_buffers(self, task_scale_floor: float) -> None:
+        """Clear episode metrics after vehicle/reference reset."""
         self.prev_e_Alpha = self.reference.Alpha_Ref - self.vehicle_state.Alpha
         self.prev_e_Beta = self.reference.Beta_Ref - self.vehicle_state.Beta
         self.prev_e_Mu = self.reference.Mu_Ref - self.vehicle_state.Mu

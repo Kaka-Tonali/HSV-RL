@@ -1,3 +1,5 @@
+"""Scenario sampling and initial-state construction for batched SAC."""
+
 from __future__ import annotations
 
 import torch
@@ -49,6 +51,11 @@ def _sample_stage2_mixed_scenarios(
     dtype: torch.dtype,
     generator: torch.Generator | None,
 ) -> torch.Tensor:
+    """Sample mixed ascending/descending alpha and mu tasks.
+
+    The tuple layout matches the CPU environment:
+    `(Alpha_Ref, Beta_Ref, Mu_Ref, Alpha0, Beta0, Mu0)` in degrees.
+    """
     scenarios = torch.empty((num_envs, 6), device=device, dtype=dtype)
     one = torch.ones(num_envs, device=device, dtype=dtype)
 
@@ -104,6 +111,7 @@ def sample_sac_piecewise_scenarios(
     dtype: torch.dtype,
     generator: torch.Generator | None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
+    """Sample stage3 tasks with an initial and a later reference."""
     scenarios = torch.empty((num_envs, 6), device=device, dtype=dtype)
     if deterministic or scenario_mode == "fixed":
         scenarios[:, 0] = 8.0
@@ -156,6 +164,7 @@ def sample_sac_scenarios(
     dtype: torch.dtype,
     generator: torch.Generator | None,
 ) -> torch.Tensor:
+    """Sample the same SAC curriculum modes used by `SACControlEnv`."""
     scenarios = torch.empty((num_envs, 6), device=device, dtype=dtype)
     if deterministic or scenario_mode == "fixed":
         scenarios[:, 0] = 8.0
@@ -197,6 +206,7 @@ def sample_sac_scenarios(
 
 
 def vehicle_state_from_scenarios(scenarios_deg: torch.Tensor) -> tuple[BatchedVehicleState, torch.Tensor]:
+    """Convert degree-based scenario tuples into torch vehicle state tensors."""
     num_envs = scenarios_deg.shape[0]
     device = scenarios_deg.device
     dtype = scenarios_deg.dtype

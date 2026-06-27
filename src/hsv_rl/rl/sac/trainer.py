@@ -1,3 +1,5 @@
+"""SAC training orchestration for CPU single-env and GPU batch backends."""
+
 from __future__ import annotations
 
 import time
@@ -22,6 +24,8 @@ ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piec
 
 @dataclass
 class SACTrainingConfig:
+    """Runtime settings for SAC training and checkpoint/report output."""
+
     num_episodes: int = 12000
     max_rl_steps: int = 200
     state_dim: int | None = None
@@ -61,6 +65,8 @@ class SACTrainingConfig:
 
 
 class SACTrainingHistory:
+    """Column-oriented training log persisted as `training_data.csv`."""
+
     KEYS = [
         "episode",
         "reward",
@@ -166,6 +172,8 @@ class SACTrainingHistory:
 
 
 class SACTrainer:
+    """Coordinate environment rollout, replay insertion, SAC updates, and saving."""
+
     def __init__(self, config: SACTrainingConfig) -> None:
         self.config = config
         set_global_seeds(config.seed)
@@ -173,6 +181,8 @@ class SACTrainer:
         self.torch_device = self._resolve_device(config.device)
         self.reward_config = config.reward_config or SACRewardConfig()
         if config.env_backend == "gpu_batch":
+            # GPU batch training keeps state rollout and replay storage on the
+            # selected torch device to avoid per-step host transfers.
             self.env = BatchedSACDirectEnv(
                 num_envs=config.num_envs,
                 device=self.torch_device,
@@ -192,6 +202,8 @@ class SACTrainer:
             state_dim = int(config.state_dim or initial_state.shape[-1])
             replay_storage_device: str | torch.device = self.torch_device
         else:
+            # CPU single-env training shares the same environment used by
+            # evaluation, including detailed trajectory and baseline metrics.
             self.env = SACControlEnv(
                 max_rl_steps=config.max_rl_steps,
                 deterministic=config.deterministic,
@@ -245,6 +257,7 @@ class SACTrainer:
         return requested
 
     def _load_initial_model(self) -> None:
+        """Load a warm-start SAC checkpoint when `init_model_dir` is provided."""
         if not self.config.init_model_dir:
             return
         init_dir = Path(self.config.init_model_dir)
@@ -293,6 +306,7 @@ class SACTrainer:
         return self.deterministic_eval_env
 
     def _run_deterministic_eval(self, episode: int):
+        """Run periodic CPU evaluation without advancing the training RNG stream."""
         if not self._should_run_deterministic_eval(episode):
             return None
 
@@ -322,6 +336,7 @@ class SACTrainer:
             self.save_outputs()
 
     def _run_cpu_single(self) -> SACTrainingHistory:
+        """Train from one environment transition per loop iteration."""
         start_time = time.time()
         progress = tqdm(range(self.config.num_episodes), desc="SAC training", disable=not self.config.verbose)
         best_reward = -np.inf
@@ -385,6 +400,7 @@ class SACTrainer:
         return self.history
 
     def _run_gpu_batch(self) -> SACTrainingHistory:
+        """Train from vector steps where one env step yields `num_envs` samples."""
         env = self.env
         if not isinstance(env, BatchedSACDirectEnv):
             raise TypeError("gpu_batch backend requires BatchedSACDirectEnv")
@@ -411,6 +427,8 @@ class SACTrainer:
 
                 if self.total_steps >= self.config.start_steps:
                     update_stats = []
+                    # `updates_per_vector_step` is the main GPU-batch intensity
+                    # knob: it counts optimizer calls after one vector step.
                     if self.config.updates_per_vector_step is None:
                         update_count = max(1, self.config.updates_per_step * env.num_envs)
                     else:

@@ -1,3 +1,9 @@
+"""SAC evaluation entrypoints built on the CPU environment.
+
+Evaluation uses `SACControlEnv` even for GPU-trained policies so the output
+contains complete trajectories, SMC baseline comparison, and plot artifacts.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,6 +22,8 @@ ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piec
 
 @dataclass
 class SACEvaluationConfig:
+    """Settings for loading a SAC checkpoint and writing evaluation artifacts."""
+
     model_dir: str = "models/sac/default"
     num_episodes: int = 10
     deterministic: bool = True
@@ -35,6 +43,8 @@ class SACEvaluationConfig:
 
 
 class SACEvaluator(BaseEvaluator):
+    """BaseEvaluator adapter for deterministic or stochastic SAC rollouts."""
+
     algorithm_name = "sac"
     progress_description = "SAC evaluation"
 
@@ -60,6 +70,8 @@ class SACEvaluator(BaseEvaluator):
 
     def create_agent(self, config: SACEvaluationConfig) -> SACAgent:
         initial_state = self.env.reset(episode_index=0)
+        # Infer state_dim from the live environment by default so CPU/GPU
+        # checkpoint compatibility follows the encoded observation shape.
         state_dim = int(config.state_dim or initial_state.shape[0])
         return SACAgent(state_dim, config.action_dim, hidden_dim=config.hidden_dim, replay_size=1)
 

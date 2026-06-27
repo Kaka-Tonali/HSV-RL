@@ -15,6 +15,8 @@ import draccus
 
 @dataclass
 class SMCExperimentConfig:
+    """Top-level SMC simulation config decoded from YAML or CLI overrides."""
+
     time: TimeConfig = field(default_factory=TimeConfig)
     control: ControlConfig = field(default_factory=ControlConfig)
     vehicle: VehicleConfig = field(default_factory=VehicleConfig)
@@ -23,6 +25,7 @@ class SMCExperimentConfig:
     verbose: bool = True
 
     def to_simulation_config(self) -> SimulationConfig:
+        """Adapt the experiment wrapper to the reusable simulation config."""
         return SimulationConfig(
             time=self.time,
             control=self.control,
