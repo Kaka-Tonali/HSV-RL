@@ -1,37 +1,83 @@
-mode: train
+# Stage2 trains randomized target and randomized initial attitude tasks.
+# to `cpu_single` when you intentionally want single-environment CPU training.
+
+# Run training followed by CPU evaluation.
+mode: both
 paths:
-  run_name: stage2
+  # Used as the directory suffix under models/sac, results/sac, and evaluation/sac.
+  run_name: 260626_stage2
 training:
-  num_episodes: 12000
+  # Use torch-native vectorized dynamics for large-scale parallel rollout.
+  env_backend: gpu_batch
+  # Number of parallel environments stepped by one vector step.
+  num_envs: 8192
+  # Device for the batched environment and replay storage.
+  device: cuda
+  # Stop after this many completed episodes across all vectorized envs.
+  num_episodes: 200000
+  # Maximum SAC decision steps per episode.
   max_rl_steps: 400
+  # Actor/critic hidden width.
   hidden_dim: 256
+  # Replay capacity measured in transitions, not episodes.
   replay_size: 1000000
-  batch_size: 256
-  start_steps: 2000
+  # Minibatch size sampled from replay for each SAC update.
+  batch_size: 4096
+  # Random-action warmup transitions before policy actions are used.
+  start_steps: 8192
+  # CPU-single backend update multiplier; kept for config compatibility.
   updates_per_step: 1
+  # Optimizer updates after each GPU vector step.
+  updates_per_vector_step: 64
+  # false means sampled stage2 tasks; true would use the deterministic fixed case.
   deterministic: false
+  # Random target and random initial attitude curriculum.
   scenario_mode: stage2
+  # Low-pass executed deltas to reduce abrupt surface motion.
   action_smoothing: 0.6
+  # Apply first-order actuator dynamics plus delta-rate limiting.
   use_actuator_model: true
+  # Actuator time constant in seconds.
   actuator_tau: 0.08
+  # Executed surface delta-rate limit for the actuator model.
   delta_rate_limit_deg_s: 180.0
+  # Training success additionally requires every surface axis under this rate.
+  success_delta_rate_limit_deg_s: 20.0
+  # End an episode as soon as the success hold requirement is satisfied.
   terminate_on_success: true
+  # Periodic latest-checkpoint save interval in GPU vector steps.
+  model_save_interval_vector_steps: 50
+  # Periodic deterministic CPU evaluation interval in completed episodes.
+  eval_freq: 1000
 evaluation:
+  # CPU evaluation episode count after training completes.
   num_episodes: 10
-  max_rl_steps: 200
-  duration_s: 30.0
+  # Match the train horizon unless intentionally probing shorter rollouts.
+  max_rl_steps: 400
+  # Optional wall-clock duration cap used to derive evaluator max steps.
+  duration_s: 20.0
+  # Keep evaluation scenario distribution aligned with training.
   scenario_mode: stage2
+  # Mirror training action execution semantics for checkpoint evaluation.
   action_smoothing: 0.6
   use_actuator_model: true
   actuator_tau: 0.08
   delta_rate_limit_deg_s: 180.0
+  # Evaluation gate is intentionally stricter than training in this config.
+  success_delta_rate_limit_deg_s: 5.0
 reward:
+  # Extra rate penalty applied inside the coarse hold gate.
   hold_rate_weight: 0.15
+  # Reference rate scale for the hold-rate penalty.
   hold_rate_ref_deg_s: 100.0
+  # Coarse reward gate; the true success band is tighter in code.
   hold_alpha_gate_deg: 0.3
   hold_beta_gate_deg: 0.15
   hold_mu_gate_deg: 0.3
+# Episode-level checkpoint save interval.
 save_interval: 100
+# TQDM/log update interval.
 log_interval: 10
 verbose: true
+# Seeds numpy, random, torch, and the batched scenario generator.
 seed: 1

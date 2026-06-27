@@ -1,3 +1,5 @@
+"""One control-step bridge between controller/allocation and vehicle dynamics."""
+
 from __future__ import annotations
 
 import math
@@ -14,6 +16,8 @@ from hsv_rl.physics.dynamics import step_dynamics
 
 
 class SimulationStepper:
+    """Advance the nonlinear HSV model under either SMC or direct surfaces."""
+
     def __init__(
         self,
         vehicle_params: VehicleParams,
@@ -36,6 +40,7 @@ class SimulationStepper:
         reference: ReferenceCommand,
         controller_params: ControllerParameters | dict[str, float] | None = None,
     ) -> StepResult:
+        """Run one SMC control update followed by dynamics substeps."""
         if controller_params is None:
             controller_params = controller_parameters_from_state(
                 getattr(controller_state, "current_param_state", None) or default_parameter_state()
@@ -70,6 +75,7 @@ class SimulationStepper:
         controller_state: ControllerState,
         deltas_rad: np.ndarray,
     ) -> StepResult:
+        """Run one direct surface command step for SAC-style control."""
         try:
             deltas = np.asarray(deltas_rad, dtype=np.float64).reshape(3)
             deltas = np.clip(deltas, -self.allocator.delta_limit_rad, self.allocator.delta_limit_rad)
@@ -104,6 +110,7 @@ class SimulationStepper:
 
     @staticmethod
     def stop_reason(vehicle_state: VehicleState, controller_state: ControllerState) -> str | None:
+        """Return a terminal reason when the state leaves the valid envelope."""
         arrays = [
             getattr(controller_state, "current_deltas_rad", None),
             getattr(controller_state, "Err", None),

@@ -1,3 +1,5 @@
+"""Adaptive sliding-mode controller for the HSV attitude baseline."""
+
 from __future__ import annotations
 
 from math import cos, exp, sin, tan
@@ -11,6 +13,8 @@ from hsv_rl.core.params import ControllerParameters
 
 
 class AdaptiveSMCController:
+    """Compute desired moments and allocated surface deflections for SMC."""
+
     def __init__(self, dt: float = 0.005, rad: float = 57.2958) -> None:
         self.dt = dt
         self.rad = rad
@@ -26,6 +30,13 @@ class AdaptiveSMCController:
         Beta_Ref: float | None = None,
         Mu_Ref: float | None = None,
     ) -> Any:
+        """Update controller state for one control period.
+
+        The controller tracks angle-of-attack, sideslip, and bank-angle
+        references. It forms sliding surfaces from tracking error, error rate,
+        and integrated error, solves for the desired moment, then delegates the
+        final surface deflection command to `ControlAllocator`.
+        """
         params = (
             controller_params
             if isinstance(controller_params, ControllerParameters)
@@ -80,6 +91,8 @@ class AdaptiveSMCController:
         Le_Beta += e_Beta * self.dt
         Le_Mu += e_Mu * self.dt
 
+        # Backstepping-style model terms map moment dynamics into the three
+        # attitude tracking channels.
         f1 = (Jy - Jz) * q * r / Jx
         f2 = (Jz - Jx) * p * r / Jy
         f3 = (Jx - Jy) * p * q / Jz
@@ -116,6 +129,8 @@ class AdaptiveSMCController:
         B_lambda = 60.0
         M_lambda = 60.0
 
+        # Sliding surfaces combine proportional, derivative, integral, and
+        # decaying initial-condition terms for each controlled attitude axis.
         s_Alpha = params.A_a * e_Alpha + de_Alpha + params.A_aL * Le_Alpha + s_Alpha_0 * exp(-A_lambda * Time)
         s_Beta = params.B_a * e_Beta + de_Beta + params.B_aL * Le_Beta + s_Beta_0 * exp(-B_lambda * Time)
         s_Mu = params.M_a * e_Mu + de_Mu + params.M_aL * Le_Mu + s_Mu_0 * exp(-M_lambda * Time)
@@ -148,6 +163,7 @@ class AdaptiveSMCController:
         F_Back = np.asarray(F_Back, dtype=np.float64).reshape(-1, 1)
         E_Back = np.asarray(E_Back, dtype=np.float64)
 
+        # Solve desired moments, then allocate them to elevator/aileron/rudder.
         M_c = np.linalg.solve(E_Back, v_c - F_Back)
         M_c_desired = M_c.flatten()
 
@@ -193,6 +209,7 @@ class AdaptiveSMCController:
 
 
 def build_controller_parameter_dict(parameter_state: dict[str, float]) -> dict[str, float]:
+    """Convert PPO-style normalized parameter state to concrete SMC gains."""
     return controller_parameters_from_state(parameter_state).as_dict()
 
 

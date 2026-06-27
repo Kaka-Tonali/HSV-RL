@@ -11,3 +11,6 @@ models/
 
 *.log
 *.tmp
+
+src/hsv_rl.egg-info/
+tests/

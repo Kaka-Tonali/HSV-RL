@@ -25,6 +25,8 @@ ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piec
 
 @dataclass
 class TrainingConfig:
+    """YAML-facing SAC training options."""
+
     num_episodes: int = 12000
     max_rl_steps: int = 200
     state_dim: int | None = None
@@ -46,16 +48,20 @@ class TrainingConfig:
     use_actuator_model: bool = False
     actuator_tau: float = 0.08
     delta_rate_limit_deg_s: float = 120.0
+    success_delta_rate_limit_deg_s: float = 5.0
     terminate_on_success: bool = True
     env_backend: Literal["cpu_single", "gpu_batch"] = "gpu_batch"
     num_envs: int = 1
     device: str | None = None
     init_model_dir: str | None = None
     model_save_interval_vector_steps: int | None = 50
+    eval_freq: int | None = 1000
 
 
 @dataclass
 class EvaluationConfig:
+    """YAML-facing SAC evaluation options."""
+
     num_episodes: int = 10
     deterministic: bool = True
     max_rl_steps: int = 200
@@ -68,10 +74,13 @@ class EvaluationConfig:
     use_actuator_model: bool = False
     actuator_tau: float = 0.08
     delta_rate_limit_deg_s: float = 120.0
+    success_delta_rate_limit_deg_s: float = 5.0
 
 
 @dataclass
 class PathConfig:
+    """Run-name based model, training-result, and evaluation directories."""
+
     run_name: str = "default"
     model_root: str = "models/sac"
     results_root: str = "results/sac"
@@ -92,6 +101,8 @@ class PathConfig:
 
 @dataclass
 class MainConfig:
+    """Top-level SAC experiment config decoded by draccus."""
+
     mode: Literal["train", "evaluate", "both"] = "train"
     training: TrainingConfig = field(default_factory=TrainingConfig)
     evaluation: EvaluationConfig = field(default_factory=EvaluationConfig)
@@ -124,6 +135,7 @@ def set_seed(seed: int | None) -> None:
 
 
 def build_training_config(config: MainConfig) -> SACTrainingConfig:
+    """Translate CLI/YAML config into the runtime trainer config."""
     return SACTrainingConfig(
         num_episodes=config.training.num_episodes,
         max_rl_steps=config.training.max_rl_steps,
@@ -146,6 +158,7 @@ def build_training_config(config: MainConfig) -> SACTrainingConfig:
         use_actuator_model=config.training.use_actuator_model,
         actuator_tau=config.training.actuator_tau,
         delta_rate_limit_deg_s=config.training.delta_rate_limit_deg_s,
+        success_delta_rate_limit_deg_s=config.training.success_delta_rate_limit_deg_s,
         terminate_on_success=config.training.terminate_on_success,
         reward_config=config.reward,
         env_backend=config.training.env_backend,
@@ -153,6 +166,7 @@ def build_training_config(config: MainConfig) -> SACTrainingConfig:
         device=config.training.device,
         init_model_dir=config.training.init_model_dir,
         model_save_interval_vector_steps=config.training.model_save_interval_vector_steps,
+        eval_freq=config.training.eval_freq,
         model_dir=config.paths.model_dir,
         results_dir=config.paths.results_dir,
         save_interval=config.save_interval,
@@ -163,6 +177,7 @@ def build_training_config(config: MainConfig) -> SACTrainingConfig:
 
 
 def build_evaluation_config(config: MainConfig) -> SACEvaluationConfig:
+    """Translate CLI/YAML config into the runtime evaluator config."""
     hidden_dim = config.evaluation.hidden_dim
     if config.mode == "both" and hidden_dim == EvaluationConfig.hidden_dim:
         hidden_dim = config.training.hidden_dim
@@ -181,6 +196,7 @@ def build_evaluation_config(config: MainConfig) -> SACEvaluationConfig:
         use_actuator_model=config.evaluation.use_actuator_model,
         actuator_tau=config.evaluation.actuator_tau,
         delta_rate_limit_deg_s=config.evaluation.delta_rate_limit_deg_s,
+        success_delta_rate_limit_deg_s=config.evaluation.success_delta_rate_limit_deg_s,
         reward_config=config.reward,
     )
 

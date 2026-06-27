@@ -10,7 +10,7 @@ Set-Location E:\Simulation\HSV-RL
 
 ## 1. CPU 环境预训练
 
-CPU 预训练使用 `SACControlEnv`，适合先在相对可靠的单环境仿真中得到稳定参数。注意：当前 `stage2.yaml` 没有显式写 `env_backend`，因此 CPU 预训练时必须在命令行覆盖为 `cpu_single`。
+CPU 预训练使用 `SACControlEnv`，适合先在相对可靠的单环境仿真中得到稳定参数。当前 `stage2.yaml` 默认是 `gpu_batch`，因此 CPU 预训练时需要在命令行覆盖为 `cpu_single`。
 
 推荐直接把预训练模型写到 `models/sac_stable`，这样后续 GPU warm-start 配置可以直接加载：
 
@@ -66,37 +66,39 @@ GPU batch 续训练使用 `BatchedSACDirectEnv`，用于并行采样大规模随
 ```yaml
 training:
   env_backend: gpu_batch
-  num_envs: 2048
+  num_envs: 4096
   device: cuda
   scenario_mode: stage2_mixed
-  init_model_dir: models/sac_stable
+  init_model_dir: null
   start_steps: 0
-  updates_per_vector_step: 16
+  updates_per_vector_step: 32
 ```
+
+当前 mixed 配置文件为 `stage2_mixed_gpu_4096_from_scratch.yaml`，实际含义以 YAML 内的 `num_envs`、`init_model_dir` 和 `paths.run_name` 为准。
 
 建议先小规模 smoke：
 
 ```shell
 python experiments/main_sac.py `
-  --config_path experiments/configs/sac/stage2_gpu_mixed_warmstart_2048.yaml `
+  --config_path experiments/configs/sac/stage2_mixed_gpu_4096_from_scratch.yaml `
   --training.num_envs 64 `
   --training.num_episodes 512 `
   --paths.run_name stage2_gpu_mixed_smoke_64
 ```
 
-确认无 NaN、无大规模 `state_limit` 后，运行 2048 环境正式续训：
+确认无 NaN、无大规模 `state_limit` 后，按配置运行正式训练：
 
 ```shell
 python experiments/main_sac.py `
-  --config_path experiments/configs/sac/stage2_gpu_mixed_warmstart_2048.yaml
+  --config_path experiments/configs/sac/stage2_mixed_gpu_4096_from_scratch.yaml
 ```
 
 正式训练输出：
 
 ```text
-models/sac/stage2_gpu_mixed_warmstart_2048/
-models/sac/stage2_gpu_mixed_warmstart_2048/best/
-results/sac/stage2_gpu_mixed_warmstart_2048/
+models/sac/<run_name>/
+models/sac/<run_name>/best/
+results/sac/<run_name>/
 ```
 
 `model_dir` 下的模型是 latest；`model_dir/best` 是 episode reward 最优模型。GPU 训练过程中还会按 `model_save_interval_vector_steps` 周期保存 latest。
@@ -143,7 +145,7 @@ training:
 
 ```shell
 python experiments/main_sac.py `
-  --config_path experiments/configs/sac/stage3_gpu_piecewise_warmstart_2048.yaml
+  --config_path experiments/configs/sac/stage3_piecewise_gpu_warmstart_2048.yaml
 ```
 
 评估 stage3 latest：
@@ -165,7 +167,7 @@ python experiments/main_sac.py `
 CPU stage2 预训练
 -> CPU stage2 评估，确认模型稳定
 -> GPU stage2_mixed 小规模 smoke
--> GPU stage2_mixed 2048 环境续训
+-> GPU stage2_mixed 正式训练
 -> CPU stage2_mixed 评估 latest/best
 -> GPU stage3_piecewise 续训
 -> CPU stage3_piecewise 评估 latest/best
@@ -194,4 +196,3 @@ mean_reward_last_100
 - GPU mixed 阶段：重点看上下行随机任务是否导致异常率明显上升。
 - GPU piecewise 阶段：重点看分时段切换后是否仍能跟踪，评估时优先看 deterministic CPU 轨迹。
 - GPU batch 训练结果中的 `base_*` 指标不是 CPU baseline 控制器真实对照；最终性能对比以 CPU evaluation 输出为准。
-

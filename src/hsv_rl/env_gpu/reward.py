@@ -1,3 +1,9 @@
+"""Vectorized SAC reward and gate utilities.
+
+These functions intentionally mirror `hsv_rl.rl.sac.env.SACControlEnv` so GPU
+batch training and CPU evaluation optimize the same task semantics.
+"""
+
 from __future__ import annotations
 
 import torch
@@ -20,9 +26,23 @@ def tracking_error_deg(vehicle_state: BatchedVehicleState, reference: torch.Tens
     )
 
 
-def tracking_error_norm(vehicle_state: BatchedVehicleState, reference: torch.Tensor) -> torch.Tensor:
+def tracking_error_norm(
+    vehicle_state: BatchedVehicleState,
+    reference: torch.Tensor,
+    config: BatchedSACRewardConfig,
+) -> torch.Tensor:
+    """Return RMS tracking cost normalized by hold-gate degrees."""
     errors = tracking_error_deg(vehicle_state, reference)
-    return torch.sqrt((errors[:, 0] / 8.0).pow(2) + (errors[:, 1] / 3.0).pow(2) + (errors[:, 2] / 6.0).pow(2))
+    scales = torch.as_tensor(
+        [
+            max(config.hold_alpha_gate_deg, 1e-6),
+            max(config.hold_beta_gate_deg, 1e-6),
+            max(config.hold_mu_gate_deg, 1e-6),
+        ],
+        device=errors.device,
+        dtype=errors.dtype,
+    )
+    return torch.sqrt((errors / scales).pow(2).mean(dim=-1))
 
 
 def tracking_error_sum_deg(vehicle_state: BatchedVehicleState, reference: torch.Tensor) -> torch.Tensor:
@@ -57,12 +77,14 @@ def compute_sac_reward(
     delta_limit_rad: float,
     config: BatchedSACRewardConfig,
 ) -> tuple[torch.Tensor, torch.Tensor]:
+    """Compute clipped and raw SAC rewards for every active environment."""
     task_scale = torch.clamp(reward_task_scale, min=config.task_scale_floor)
     normalized_error = rl_cost / task_scale
     normalized_progress = (prev_error_norm - rl_cost) / task_scale
     normalized_control = control_effort / (3.0 * delta_limit_rad)
     normalized_rate = delta_rate_deg_s / config.delta_rate_ref_deg_s
     normalized_hold_rate = (delta_rate_deg_s / max(config.hold_rate_ref_deg_s, 1e-6)).pow(2)
+    # Dense terms reward progress and penalize error, surface usage, and rate.
     reward = -config.error_penalty_weight * normalized_error
     reward = reward + config.progress_weight * normalized_progress
     reward = reward - config.control_effort_weight * normalized_control

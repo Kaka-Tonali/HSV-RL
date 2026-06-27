@@ -4,13 +4,14 @@ Hypersonic vehicle control simulation and reinforcement-learning experiments.
 
 Repository: <https://github.com/Kaka-Tonali/HSV-RL.git>
 
-HSV-RL provides a packaged Python codebase for three workflows:
+HSV-RL is organized as a reusable Python package for three related workflows:
 
-- baseline sliding-mode control with control allocation;
-- PPO-based controller-parameter adaptation;
-- SAC-based end-to-end control-surface command learning.
+- sliding-mode control (SMC) with control allocation as the classical baseline;
+- PPO-based adaptation of controller parameters;
+- SAC-based direct elevator/aileron/rudder command learning.
 
-The runtime package lives in `src/hsv_rl`. Experiment entrypoints and YAML configs live in `experiments`.
+The runtime package is under `src/hsv_rl`. Experiment entrypoints and YAML
+configs are under `experiments`.
 
 ## Requirements
 
@@ -18,66 +19,82 @@ The runtime package lives in `src/hsv_rl`. Experiment entrypoints and YAML confi
 - pip
 - PyTorch-compatible CPU or GPU environment
 
-Project dependencies are declared in `pyproject.toml`:
-
-- `numpy`
-- `pandas`
-- `matplotlib`
-- `tqdm`
-- `torch`
-- `draccus`
+Dependencies are declared in `pyproject.toml`: `numpy`, `pandas`,
+`matplotlib`, `tqdm`, `torch`, and `draccus`.
 
 ## Installation
-
-Clone the repository:
 
 ```bash
 git clone https://github.com/Kaka-Tonali/HSV-RL.git
 cd HSV-RL
-```
-
-Create the recommended Conda environment:
-
-```bash
 conda create -n hsv_rl python=3.10 -y
 conda activate hsv_rl
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-You can reuse the environment later with:
-
-```bash
-conda activate hsv_rl
-```
-
-If you only want to run the root-level entry scripts, editable installation is optional because the scripts add `src/` to `PYTHONPATH`.
+If you run only the root-level entry scripts from the repository root, editable
+installation is optional because those scripts add `src/` to `PYTHONPATH`.
 
 ## Quick Start
 
-Run the test suite:
+Run tests:
 
 ```bash
 python -m pytest
 ```
 
-Run a short SMC simulation:
+Run short smoke checks:
 
 ```bash
-python main_CA.py --config_path experiments/configs/smc/smoke.yaml
+python main_smc.py --config_path experiments/configs/smc/smoke.yaml
+python main_ppo.py --config_path experiments/configs/ppo/smoke.yaml
+python main_sac.py --config_path experiments/configs/sac/smoke.yaml
 ```
 
-Run a short PPO training smoke test:
+## Architecture
 
-```bash
-python main_rl_ca.py --config_path experiments/configs/ppo/smoke.yaml
+The framework follows the same high-level flow across experiment types:
+
+```text
+YAML/CLI config
+  -> entrypoint
+  -> runner/trainer/evaluator
+  -> environment or simulation stepper
+  -> controller, control allocation, and vehicle dynamics
+  -> CSV summaries, trajectories, figures, and checkpoints
 ```
 
-Run a short SAC train-and-evaluate smoke test:
+SMC uses the classical control path:
 
-```bash
-python main_sac_direct.py --config_path experiments/configs/sac/smoke.yaml
+```text
+experiments/main_smc.py
+  -> SimulationRunner
+  -> SimulationStepper.control_step()
+  -> AdaptiveSMCController
+  -> ControlAllocator
+  -> physics.dynamics.step_dynamics()
 ```
+
+SAC uses direct surface commands:
+
+```text
+experiments/main_sac.py
+  -> SACTrainer or SACEvaluator
+  -> SACControlEnv or BatchedSACDirectEnv
+  -> direct elevator/aileron/rudder commands
+  -> vehicle dynamics
+```
+
+`SACControlEnv` is the CPU environment used for CPU training, evaluation,
+full trajectory export, abnormal-episode export, and baseline comparison.
+`BatchedSACDirectEnv` is the torch-native vectorized backend used for large GPU
+batch training. The two paths should keep scenario sampling, reward terms, state
+encoding, action interpretation, and success semantics aligned.
+
+Current SAC observations are 22-D. They include tracking errors, error
+derivatives, reference attitude, current attitude/rates, flight condition, last
+applied surface deflections, and normalized time.
 
 ## Repository Layout
 
@@ -94,32 +111,46 @@ HSV-RL/
   src/hsv_rl/
     core/           state, command, units, and vehicle parameters
     physics/        atmosphere, aerodynamics, dynamics, integrators
-    control/        sliding-mode control and control allocation
+    control/        sliding-mode controller and control allocation
     simulation/     simulation runner, stepper, recorder, metrics
+    env_gpu/        vectorized torch SAC environment
     rl/
       ppo/          PPO environment, agent, trainer, evaluator
       sac/          SAC environment, agent, trainer, evaluator
     plotting/       report and figure generation
-  tests/            smoke and architecture tests
-  main_CA.py        root wrapper for SMC
-  main_rl_ca.py     root wrapper for PPO
-  main_sac_direct.py  root wrapper for SAC
+  main_smc.py       root wrapper for SMC
+  main_ppo.py       root wrapper for PPO
+  main_sac.py       root wrapper for SAC
 ```
 
-## Running Experiments
+## SMC Baseline
 
-### SMC Simulation
-
-Use the baseline sliding-mode controller with control allocation:
+Run the default sliding-mode simulation:
 
 ```bash
-python main_CA.py --config_path experiments/configs/smc/default.yaml
+python main_smc.py --config_path experiments/configs/smc/default.yaml
 ```
 
-Useful configs:
+Use `experiments/configs/smc/smoke.yaml` for a short sanity check.
 
-- `experiments/configs/smc/smoke.yaml`: short sanity check.
-- `experiments/configs/smc/default.yaml`: 30-second baseline run with figure output enabled.
+SMC config fields to change most often:
+
+```yaml
+time:
+  duration: 30.0      # simulated seconds
+control:
+  delta_limit_deg: 30.0
+  alpha_ref_deg: 8.0
+  beta_ref_deg: 0.0
+  mu_ref_deg: 4.0
+vehicle:
+  velocity: 5000.0
+  altitude: 45000.0
+  alpha0_deg: 2.0
+paths:
+  run_name: default
+save_figures: true
+```
 
 Default outputs:
 
@@ -130,83 +161,68 @@ results/smc/<run_name>/
   figures/
 ```
 
-### PPO
+## SAC Direct Control
 
-Train PPO:
-
-```bash
-python main_rl_ca.py --config_path experiments/configs/ppo/train.yaml
-```
-
-Evaluate a trained PPO model:
+Train a stage2 SAC policy:
 
 ```bash
-python main_rl_ca.py --config_path experiments/configs/ppo/eval.yaml
+python main_sac.py --config_path experiments/configs/sac/stage2.yaml
 ```
 
-Train and then evaluate:
+Evaluate a trained policy:
 
 ```bash
-python main_rl_ca.py --config_path experiments/configs/ppo/both.yaml
+python main_sac.py --config_path experiments/configs/sac/eval.yaml
 ```
 
-Useful configs:
-
-- `experiments/configs/ppo/smoke.yaml`: two-episode training sanity check.
-- `experiments/configs/ppo/train.yaml`: full training config.
-- `experiments/configs/ppo/eval.yaml`: evaluation config.
-- `experiments/configs/ppo/both.yaml`: train followed by evaluation.
-
-Default outputs:
-
-```text
-results/ppo/<run_name>/
-  training_data.csv
-  training_summary.csv
-  figures/training/
-  abnormal_episodes/
-
-models/ppo/<run_name>/
-  actor.pt
-  critic.pt
-  best_actor.pt
-  best_critic.pt
-
-evaluation/ppo/<run_name>/
-  evaluation_summary.csv
-  detailed_trajectory.csv
-  figures/
-```
-
-### SAC
-
-Train SAC:
+Run a mixed GPU-batch experiment:
 
 ```bash
-python main_sac_direct.py --config_path experiments/configs/sac/stage1.yaml
+python main_sac.py --config_path experiments/configs/sac/stage2_mixed_gpu_4096_from_scratch.yaml
 ```
 
-Evaluate a trained SAC model:
+Useful SAC configs:
 
-```bash
-python main_sac_direct.py --config_path experiments/configs/sac/eval.yaml
+- `smoke.yaml`: short train-and-evaluate sanity check.
+- `stage1.yaml`: fixed reference with randomized initial attitude.
+- `stage2.yaml`: randomized reference and randomized initial attitude.
+- `stage2_mixed_gpu_4096_from_scratch.yaml`: current mixed up/down GPU-batch config from scratch with `num_envs: 4096` and `init_model_dir: null`.
+- `eval.yaml`: CPU evaluation config.
+
+Important SAC config fields:
+
+```yaml
+mode: both                    # train, evaluate, or both
+paths:
+  run_name: my_run            # output/checkpoint directory suffix
+training:
+  env_backend: gpu_batch      # gpu_batch or cpu_single
+  num_envs: 4096              # parallel env count for gpu_batch
+  num_episodes: 400000        # completed episodes, not gradient steps
+  max_rl_steps: 400           # SAC decisions per episode
+  batch_size: 4096            # replay minibatch size
+  start_steps: 0              # random-action warmup transitions
+  updates_per_vector_step: 32 # optimizer calls after one vector step
+  scenario_mode: stage2_mixed # fixed, stage1, stage2, stage2_mixed, stage3_piecewise
+  use_actuator_model: true
+  actuator_tau: 0.08
+  delta_rate_limit_deg_s: 180.0
+  success_delta_rate_limit_deg_s: 30.0
+reward:
+  hold_alpha_gate_deg: 0.3
+  hold_beta_gate_deg: 0.15
+  hold_mu_gate_deg: 0.3
 ```
 
-Run train and evaluation in one command:
+SAC action and success semantics:
 
-```bash
-python main_sac_direct.py --config_path experiments/configs/sac/both.yaml
-```
+- The policy outputs normalized `[delta_e, delta_a, delta_r]`.
+- The environment converts actions to surface deflections, then applies optional actuator lag and rate limiting.
+- Dense reward combines normalized tracking error, progress, control effort, surface-rate effort, hold-gate rate shaping, saturation penalty, hold bonus, and failure penalty.
+- Success requires the tight attitude band, `success_delta_rate_limit_deg_s`, and a continuous hold period.
+- Evaluation uses CPU `SACControlEnv` and writes the final detailed trajectory plus aggregate summary rows.
 
-Useful configs:
-
-- `experiments/configs/sac/smoke.yaml`: short train-and-evaluate sanity check.
-- `experiments/configs/sac/stage1.yaml`: fixed target with randomized initial attitude.
-- `experiments/configs/sac/stage2.yaml`: randomized target and randomized initial attitude.
-- `experiments/configs/sac/eval.yaml`: evaluation config.
-- `experiments/configs/sac/both.yaml`: train followed by evaluation.
-
-Default outputs:
+Default SAC outputs:
 
 ```text
 results/sac/<run_name>/
@@ -222,6 +238,7 @@ models/sac/<run_name>/
   target_critic1.pt
   target_critic2.pt
   temperature.pt
+  best/
 
 evaluation/sac/<run_name>/
   evaluation_summary.csv
@@ -229,48 +246,24 @@ evaluation/sac/<run_name>/
   figures/
 ```
 
-## Configuration
+## PPO
 
-All experiment settings are YAML files under `experiments/configs`.
+PPO remains available for controller-parameter adaptation:
 
-Common fields:
-
-```yaml
-mode: train        # train, evaluate, or both for PPO/SAC
-paths:
-  run_name: smoke  # controls output directory names
-training:
-  num_episodes: 2
-  max_rl_steps: 2
-evaluation:
-  num_episodes: 1
-  max_rl_steps: 2
-seed: 1
+```bash
+python main_ppo.py --config_path experiments/configs/ppo/train.yaml
+python main_ppo.py --config_path experiments/configs/ppo/eval.yaml
+python main_ppo.py --config_path experiments/configs/ppo/both.yaml
 ```
 
-For SMC runs, the most common fields are:
+Use `experiments/configs/ppo/smoke.yaml` before long runs.
 
-```yaml
-time:
-  duration: 30.0
-control:
-  alpha_ref_deg: 8.0
-  beta_ref_deg: 0.0
-  mu_ref_deg: 4.0
-paths:
-  results_dir: results/smc
-  run_name: default
-save_figures: true
-```
+## Extension Points
 
-Change `paths.run_name` when you want to keep results from a new experiment:
-
-```yaml
-paths:
-  run_name: my_experiment
-```
-
-That creates outputs such as `results/ppo/my_experiment`, `models/ppo/my_experiment`, or `evaluation/ppo/my_experiment`.
+- Add new SMC gain schedules in `src/hsv_rl/control/config.py` or by passing controller parameter states.
+- Add new SAC curricula by updating both `src/hsv_rl/rl/sac/env.py` and `src/hsv_rl/env_gpu/reset.py`.
+- Keep CPU/GPU SAC reward and success behavior aligned between `src/hsv_rl/rl/sac/env.py`, `src/hsv_rl/env_gpu/sac_direct_env.py`, and `src/hsv_rl/env_gpu/reward.py`.
+- Add new plots or summaries under `src/hsv_rl/plotting`.
 
 ## Testing
 
@@ -280,24 +273,35 @@ Run all tests:
 python -m pytest
 ```
 
-The tests cover package imports, experiment entrypoints, SMC smoke simulation, PPO and SAC smoke runs, and plotting report generation.
+Focused SAC checks:
+
+```bash
+python -m pytest tests/test_sac_smoke.py tests/test_gpu_sac_env.py
+```
+
+Syntax and whitespace checks:
+
+```bash
+python -m compileall experiments src
+git diff --check
+```
 
 ## Troubleshooting
 
-If Python cannot import `hsv_rl`, run commands from the repository root or install the project:
+If Python cannot import `hsv_rl`, run commands from the repository root or
+install the project:
 
 ```bash
 python -m pip install -e ".[dev]"
 ```
 
-If PPO or SAC evaluation cannot find a model, check that `paths.run_name` in the evaluation config matches the run name used during training.
+If evaluation cannot find a model, check that `paths.run_name` and
+`paths.model_root` point to the checkpoint directory used during training.
 
-If a full training run takes too long, start with the smoke configs first:
-
-```bash
-python main_rl_ca.py --config_path experiments/configs/ppo/smoke.yaml
-python main_sac_direct.py --config_path experiments/configs/sac/smoke.yaml
-```
+If GPU training is unstable, first reduce `training.num_envs` and
+`training.num_episodes` for a smoke run, then inspect `training_summary.csv`
+for `success_rate_last_100`, `divergence_rate_last_100`,
+`saturation_rate_last_100`, and `abnormal_episodes`.
 
 ## License
 

@@ -1,3 +1,9 @@
+"""CPU SAC environment with full trajectory recording and SMC baseline replay.
+
+`SACControlEnv` is used for CPU training, deterministic evaluation, abnormal
+episode export, and parity checks against the GPU batch environment.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,6 +22,8 @@ ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piec
 
 @dataclass
 class SACRewardConfig:
+    """Reward shaping weights shared by CPU SAC and GPU batch SAC."""
+
     error_penalty_weight: float = 0.7
     progress_weight: float = 5.0
     control_effort_weight: float = 0.08
@@ -36,6 +44,8 @@ class SACRewardConfig:
 
 @dataclass
 class SACEpisodeMetrics:
+    """Episode-level metrics written to training and evaluation CSV outputs."""
+
     total_reward: float = 0.0
     raw_total_reward: float = 0.0
     tracking_error_mean: float = 0.0
@@ -60,6 +70,13 @@ class SACEpisodeMetrics:
 
 
 class SACControlEnv(BaseHSVControlEnv):
+    """Single-environment SAC task with direct control-surface commands.
+
+    The SAC action is a normalized `[delta_e, delta_a, delta_r]` command. This
+    environment applies optional actuator lag/rate limiting, advances the full
+    nonlinear vehicle model, and also steps the SMC baseline for comparison.
+    """
+
     def __init__(
         self,
         max_rl_steps: int = 200,
@@ -70,6 +87,7 @@ class SACControlEnv(BaseHSVControlEnv):
         use_actuator_model: bool = False,
         actuator_tau: float = 0.08,
         delta_rate_limit_deg_s: float = 120.0,
+        success_delta_rate_limit_deg_s: float = 5.0,
         scenario_mode: ScenarioMode = "stage2",
         results_dir: str | None = None,
         save_abnormal_episodes: bool = True,
@@ -81,6 +99,7 @@ class SACControlEnv(BaseHSVControlEnv):
         self.actuator_tau = float(max(actuator_tau, 1e-6))
         self.delta_rate_limit_deg_s = float(max(delta_rate_limit_deg_s, 0.0))
         self.delta_rate_limit_rad_s = float(np.deg2rad(self.delta_rate_limit_deg_s))
+        self.success_delta_rate_limit_deg_s = float(max(success_delta_rate_limit_deg_s, 0.0))
         self.scenario_mode = scenario_mode
         self.reward_config = reward_config or SACRewardConfig()
         self.stable_hold_required = 300
@@ -122,11 +141,24 @@ class SACControlEnv(BaseHSVControlEnv):
         )
 
     def _generate_stage2_mixed_scenario(self) -> tuple[float, float, float, float, float, float]:
-        alpha0 = float(np.random.uniform(1.0, 8.0))
-        beta0 = float(np.random.uniform(-2.0, 2.0))
-        mu0 = float(np.random.uniform(0.0, 6.0))
-        alpha_ref = float(np.clip(alpha0 + np.random.choice([-1.0, 1.0]) * np.random.uniform(2.0, 5.0), 0.0, 11.0))
-        mu_ref = float(np.clip(mu0 + np.random.choice([-1.0, 1.0]) * np.random.uniform(1.5, 4.0), -2.0, 9.0))
+        """Sample mixed up/down alpha and mu tasks while keeping beta target zero."""
+        alpha_delta = float(np.random.uniform(3.0, 6.0))
+        alpha_sign = float(np.random.choice([-1.0, 1.0]))
+        if alpha_sign > 0.0:
+            alpha0 = float(np.random.uniform(1.0, min(8.0, 11.0 - alpha_delta)))
+        else:
+            alpha0 = float(np.random.uniform(max(1.0, alpha_delta), 8.0))
+        alpha_ref = alpha0 + alpha_sign * alpha_delta
+
+        beta0 = float(np.random.choice([-1.0, 1.0]) * np.random.uniform(1.0, 2.0))
+
+        mu_delta = float(np.random.uniform(2.0, 5.0))
+        mu_sign = float(np.random.choice([-1.0, 1.0]))
+        if mu_sign > 0.0:
+            mu0 = float(np.random.uniform(0.0, min(6.0, 9.0 - mu_delta)))
+        else:
+            mu0 = float(np.random.uniform(max(0.0, mu_delta - 2.0), 6.0))
+        mu_ref = mu0 + mu_sign * mu_delta
         return (alpha_ref, 0.0, mu_ref, alpha0, beta0, mu0)
 
     def _generate_stage3_piecewise_scenario(self) -> tuple[float, float, float, float, float, float]:
@@ -152,6 +184,7 @@ class SACControlEnv(BaseHSVControlEnv):
         return self._generate_stage2_scenario()
 
     def _apply_piecewise_switch(self) -> None:
+        """Switch stage3 tasks to their second reference and reset reward scale."""
         if self.scenario_mode != "stage3_piecewise" or self.piecewise_reference_switched:
             return
         if self.rl_step_count < self.piecewise_switch_step or self.piecewise_second_reference_deg is None:
@@ -171,11 +204,35 @@ class SACControlEnv(BaseHSVControlEnv):
     def _success_allowed(self) -> bool:
         return self.scenario_mode != "stage3_piecewise" or self.piecewise_reference_switched
 
+    def compute_tracking_error_norm(self, vehicle_state) -> float:
+        """Normalize attitude errors by the reward hold gates.
+
+        This keeps the dense tracking cost aligned with the coarse hold gate
+        used by reward shaping, while the stricter success band is checked
+        separately in `inside_success_band`.
+        """
+        cfg = self.reward_config
+        scales = np.asarray(
+            [
+                max(cfg.hold_alpha_gate_deg, 1e-6),
+                max(cfg.hold_beta_gate_deg, 1e-6),
+                max(cfg.hold_mu_gate_deg, 1e-6),
+            ],
+            dtype=np.float64,
+        )
+        normalized_errors = self.tracking_error_vector_deg(vehicle_state).astype(np.float64) / scales
+        return float(np.sqrt(np.mean(np.square(normalized_errors))))
+
     def reset(
         self,
         episode_index: int = 0,
         scenario_override: tuple[float, float, float, float, float, float] | None = None,
     ) -> np.ndarray:
+        """Reset one episode and optionally use an explicit scenario tuple.
+
+        `scenario_override` is `(Alpha_Ref, Beta_Ref, Mu_Ref, Alpha0, Beta0,
+        Mu0)` in degrees, which is useful for reproducible one-off evaluation.
+        """
         self._reset_common_episode_state(episode_index)
         self.piecewise_second_reference_deg = None
         self.piecewise_reference_switched = False
@@ -241,6 +298,12 @@ class SACControlEnv(BaseHSVControlEnv):
         ]
 
     def get_state(self) -> np.ndarray:
+        """Encode the 22-D SAC observation used by both CPU and GPU paths.
+
+        The state groups are tracking errors, error derivatives, current
+        reference, current attitude/rates, flight condition, last applied
+        surface deflections, and normalized time.
+        """
         e_alpha = self.reference.Alpha_Ref - self.vehicle_state.Alpha
         e_beta = self.reference.Beta_Ref - self.vehicle_state.Beta
         e_mu = self.reference.Mu_Ref - self.vehicle_state.Mu
@@ -287,6 +350,10 @@ class SACControlEnv(BaseHSVControlEnv):
     def is_saturated(self) -> bool:
         return bool(np.any(np.abs(self.last_deltas_rad) > 0.95 * self.delta_limit_rad))
 
+    def inside_success_delta_rate_gate(self) -> bool:
+        """Require every surface axis to stay under the success rate limit."""
+        return bool(np.max(np.abs(self.last_delta_rate_deg_s)) <= self.success_delta_rate_limit_deg_s)
+
     def inside_hold_gate(self, vehicle_state) -> bool:
         cfg = self.reward_config
         e_alpha, e_beta, e_mu = np.abs(self.tracking_error_vector_deg(vehicle_state))
@@ -306,6 +373,7 @@ class SACControlEnv(BaseHSVControlEnv):
         delta_rate_deg_s: float,
         done_reason: str | None,
     ) -> float:
+        """Compute unclipped reward from tracking, progress, effort, and gates."""
         cfg = self.reward_config
         task_scale = max(self.reward_task_scale, cfg.task_scale_floor)
         normalized_error = rl_cost / task_scale
@@ -407,6 +475,8 @@ class SACControlEnv(BaseHSVControlEnv):
         if action_array.size < 3:
             action_array = np.pad(action_array, (0, 3 - action_array.size), constant_values=0.0)
         clipped_action = np.clip(action_array[:3], -1.0, 1.0).astype(np.float32)
+        # SAC outputs normalized surface positions; the environment converts them
+        # to radians and applies optional actuator dynamics before integration.
         target_deltas_rad = clipped_action.astype(np.float64) * self.delta_limit_rad
         prev_deltas_rad = self.last_deltas_rad.copy()
         if self.use_actuator_model:
@@ -478,13 +548,16 @@ class SACControlEnv(BaseHSVControlEnv):
             self.sim_step_count += 1
 
             success_allowed = self._success_allowed()
-            if success_allowed and inside_band:
+            # Engineering success requires attitude band entry, smooth surface
+            # rates, and a continuous hold period.
+            inside_success_gate = success_allowed and inside_band and self.inside_success_delta_rate_gate()
+            if inside_success_gate:
                 self.stable_hold_count += 1
-                if self.success_step_index is None:
-                    self.success_step_index = self.sim_step_count
             else:
                 self.stable_hold_count = 0
-            if success_allowed and self.stable_hold_count >= self.stable_hold_required:
+            if inside_success_gate and self.stable_hold_count >= self.stable_hold_required:
+                if self.success_step_index is None:
+                    self.success_step_index = self.sim_step_count
                 self.done_reason = "success"
                 if self.terminate_on_success:
                     done = True

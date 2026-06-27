@@ -1,3 +1,5 @@
+"""SAC training orchestration for CPU single-env and GPU batch backends."""
+
 from __future__ import annotations
 
 import time
@@ -22,6 +24,8 @@ ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piec
 
 @dataclass
 class SACTrainingConfig:
+    """Runtime settings for SAC training and checkpoint/report output."""
+
     num_episodes: int = 12000
     max_rl_steps: int = 200
     state_dim: int | None = None
@@ -43,6 +47,7 @@ class SACTrainingConfig:
     use_actuator_model: bool = False
     actuator_tau: float = 0.08
     delta_rate_limit_deg_s: float = 120.0
+    success_delta_rate_limit_deg_s: float = 5.0
     terminate_on_success: bool = True
     reward_config: SACRewardConfig | None = None
     env_backend: Literal["cpu_single", "gpu_batch"] = "gpu_batch"
@@ -50,6 +55,7 @@ class SACTrainingConfig:
     device: str | None = None
     init_model_dir: str | None = None
     model_save_interval_vector_steps: int | None = 50
+    eval_freq: int | None = 1000
     model_dir: str = "models/sac/default"
     results_dir: str = "results/sac/default"
     save_interval: int = 100
@@ -59,6 +65,8 @@ class SACTrainingConfig:
 
 
 class SACTrainingHistory:
+    """Column-oriented training log persisted as `training_data.csv`."""
+
     KEYS = [
         "episode",
         "reward",
@@ -81,6 +89,13 @@ class SACTrainingHistory:
         "done_reason",
         "abnormal",
         "convergence_time",
+        "deterministic_eval_reward",
+        "deterministic_eval_tracking_error",
+        "deterministic_eval_success",
+        "deterministic_eval_done_reason",
+        "deterministic_eval_convergence_time",
+        "deterministic_eval_delta_rate",
+        "deterministic_eval_saturation_rate",
         "actor_loss",
         "critic_loss",
         "alpha_loss",
@@ -103,6 +118,7 @@ class SACTrainingHistory:
         total_steps: int,
         update_steps: int = 0,
         vector_steps: int = 0,
+        deterministic_eval_metrics=None,
     ) -> None:
         self.data["episode"].append(episode)
         self.data["reward"].append(metrics.total_reward)
@@ -125,24 +141,48 @@ class SACTrainingHistory:
         self.data["done_reason"].append(metrics.done_reason)
         self.data["abnormal"].append(float(metrics.abnormal))
         self.data["convergence_time"].append(metrics.convergence_time if metrics.convergence_time is not None else np.nan)
+        self._append_deterministic_eval(deterministic_eval_metrics)
         for key in ("actor_loss", "critic_loss", "alpha_loss", "alpha", "q1", "q2"):
             self.data[key].append(update_stats.get(key, 0.0))
         self.data["total_steps"].append(total_steps)
         self.data["update_steps"].append(update_steps)
         self.data["vector_steps"].append(vector_steps)
 
+    def _append_deterministic_eval(self, metrics) -> None:
+        if metrics is None:
+            self.data["deterministic_eval_reward"].append(np.nan)
+            self.data["deterministic_eval_tracking_error"].append(np.nan)
+            self.data["deterministic_eval_success"].append(np.nan)
+            self.data["deterministic_eval_done_reason"].append("")
+            self.data["deterministic_eval_convergence_time"].append(np.nan)
+            self.data["deterministic_eval_delta_rate"].append(np.nan)
+            self.data["deterministic_eval_saturation_rate"].append(np.nan)
+            return
+
+        self.data["deterministic_eval_reward"].append(metrics.total_reward)
+        self.data["deterministic_eval_tracking_error"].append(metrics.tracking_error_mean)
+        self.data["deterministic_eval_success"].append(float(metrics.success))
+        self.data["deterministic_eval_done_reason"].append(metrics.done_reason)
+        self.data["deterministic_eval_convergence_time"].append(metrics.convergence_time if metrics.convergence_time is not None else np.nan)
+        self.data["deterministic_eval_delta_rate"].append(metrics.delta_rate_mean)
+        self.data["deterministic_eval_saturation_rate"].append(metrics.saturation_rate)
+
     def to_frame(self) -> pd.DataFrame:
         return pd.DataFrame(self.data)
 
 
 class SACTrainer:
+    """Coordinate environment rollout, replay insertion, SAC updates, and saving."""
+
     def __init__(self, config: SACTrainingConfig) -> None:
         self.config = config
         set_global_seeds(config.seed)
         ensure_directories(config.model_dir, config.results_dir)
         self.torch_device = self._resolve_device(config.device)
-        reward_config = config.reward_config or SACRewardConfig()
+        self.reward_config = config.reward_config or SACRewardConfig()
         if config.env_backend == "gpu_batch":
+            # GPU batch training keeps state rollout and replay storage on the
+            # selected torch device to avoid per-step host transfers.
             self.env = BatchedSACDirectEnv(
                 num_envs=config.num_envs,
                 device=self.torch_device,
@@ -153,14 +193,17 @@ class SACTrainer:
                 use_actuator_model=config.use_actuator_model,
                 actuator_tau=config.actuator_tau,
                 delta_rate_limit_deg_s=config.delta_rate_limit_deg_s,
+                success_delta_rate_limit_deg_s=config.success_delta_rate_limit_deg_s,
                 terminate_on_success=config.terminate_on_success,
-                reward_config=BatchedSACRewardConfig(**asdict(reward_config)),
+                reward_config=BatchedSACRewardConfig(**asdict(self.reward_config)),
                 seed=config.seed,
             )
             initial_state = self.env.reset()
             state_dim = int(config.state_dim or initial_state.shape[-1])
             replay_storage_device: str | torch.device = self.torch_device
         else:
+            # CPU single-env training shares the same environment used by
+            # evaluation, including detailed trajectory and baseline metrics.
             self.env = SACControlEnv(
                 max_rl_steps=config.max_rl_steps,
                 deterministic=config.deterministic,
@@ -169,7 +212,8 @@ class SACTrainer:
                 use_actuator_model=config.use_actuator_model,
                 actuator_tau=config.actuator_tau,
                 delta_rate_limit_deg_s=config.delta_rate_limit_deg_s,
-                reward_config=reward_config,
+                success_delta_rate_limit_deg_s=config.success_delta_rate_limit_deg_s,
+                reward_config=self.reward_config,
                 terminate_on_success=config.terminate_on_success,
                 results_dir=config.results_dir,
             )
@@ -195,6 +239,8 @@ class SACTrainer:
         self.total_steps = 0
         self.update_steps = 0
         self.vector_steps = 0
+        self.deterministic_eval_env: SACControlEnv | None = None
+        self.deterministic_eval_rng = np.random.RandomState(self._periodic_eval_seed(config.seed))
 
     def run(self) -> SACTrainingHistory:
         if self.config.env_backend == "gpu_batch":
@@ -211,6 +257,7 @@ class SACTrainer:
         return requested
 
     def _load_initial_model(self) -> None:
+        """Load a warm-start SAC checkpoint when `init_model_dir` is provided."""
         if not self.config.init_model_dir:
             return
         init_dir = Path(self.config.init_model_dir)
@@ -226,6 +273,57 @@ class SACTrainer:
         if self.config.verbose:
             print(f"Loaded SAC initial model from {init_dir}")
 
+    @staticmethod
+    def _periodic_eval_seed(seed: int | None) -> int | None:
+        if seed is None:
+            return None
+        return int(seed + 1_000_003) % (2**32 - 1)
+
+    def _eval_freq(self) -> int | None:
+        if self.config.eval_freq is None or self.config.eval_freq <= 0:
+            return None
+        return int(self.config.eval_freq)
+
+    def _should_run_deterministic_eval(self, episode: int) -> bool:
+        eval_freq = self._eval_freq()
+        return eval_freq is not None and (episode + 1) % eval_freq == 0
+
+    def _get_deterministic_eval_env(self) -> SACControlEnv:
+        if self.deterministic_eval_env is None:
+            self.deterministic_eval_env = SACControlEnv(
+                max_rl_steps=self.config.max_rl_steps,
+                deterministic=self.config.deterministic,
+                scenario_mode=self.config.scenario_mode,
+                action_smoothing=self.config.action_smoothing,
+                use_actuator_model=self.config.use_actuator_model,
+                actuator_tau=self.config.actuator_tau,
+                delta_rate_limit_deg_s=self.config.delta_rate_limit_deg_s,
+                success_delta_rate_limit_deg_s=self.config.success_delta_rate_limit_deg_s,
+                reward_config=self.reward_config,
+                terminate_on_success=False,
+                save_abnormal_episodes=False,
+            )
+        return self.deterministic_eval_env
+
+    def _run_deterministic_eval(self, episode: int):
+        """Run periodic CPU evaluation without advancing the training RNG stream."""
+        if not self._should_run_deterministic_eval(episode):
+            return None
+
+        eval_env = self._get_deterministic_eval_env()
+        training_rng_state = np.random.get_state()
+        np.random.set_state(self.deterministic_eval_rng.get_state())
+        try:
+            state = eval_env.reset(episode_index=episode)
+            done = False
+            while not done:
+                action = self.agent.select_action(state, deterministic=True)
+                state, _reward, done, _info = eval_env.step(action)
+            self.deterministic_eval_rng.set_state(np.random.get_state())
+            return eval_env.get_episode_metrics()
+        finally:
+            np.random.set_state(training_rng_state)
+
     def _best_model_dir(self) -> str:
         return str(Path(self.config.model_dir) / "best")
 
@@ -238,6 +336,7 @@ class SACTrainer:
             self.save_outputs()
 
     def _run_cpu_single(self) -> SACTrainingHistory:
+        """Train from one environment transition per loop iteration."""
         start_time = time.time()
         progress = tqdm(range(self.config.num_episodes), desc="SAC training", disable=not self.config.verbose)
         best_reward = -np.inf
@@ -266,7 +365,16 @@ class SACTrainer:
                         self.last_update_stats = self._mean_update_stats(update_stats)
 
                 metrics = self.env.get_episode_metrics()
-                self.history.append_episode(episode, metrics, self.last_update_stats, self.total_steps, self.update_steps, self.vector_steps)
+                eval_metrics = self._run_deterministic_eval(episode)
+                self.history.append_episode(
+                    episode,
+                    metrics,
+                    self.last_update_stats,
+                    self.total_steps,
+                    self.update_steps,
+                    self.vector_steps,
+                    deterministic_eval_metrics=eval_metrics,
+                )
                 if metrics.total_reward > best_reward:
                     best_reward = metrics.total_reward
                     self.agent.save(self._best_model_dir())
@@ -277,6 +385,7 @@ class SACTrainer:
                         reward=f"{metrics.total_reward:.2f}",
                         done=metrics.done_reason,
                         alpha=f"{self.last_update_stats.get('alpha', 0.0):.3f}",
+                        eval_success="" if eval_metrics is None else int(eval_metrics.success),
                     )
         except KeyboardInterrupt:
             interrupted = True
@@ -291,6 +400,7 @@ class SACTrainer:
         return self.history
 
     def _run_gpu_batch(self) -> SACTrainingHistory:
+        """Train from vector steps where one env step yields `num_envs` samples."""
         env = self.env
         if not isinstance(env, BatchedSACDirectEnv):
             raise TypeError("gpu_batch backend requires BatchedSACDirectEnv")
@@ -317,6 +427,8 @@ class SACTrainer:
 
                 if self.total_steps >= self.config.start_steps:
                     update_stats = []
+                    # `updates_per_vector_step` is the main GPU-batch intensity
+                    # knob: it counts optimizer calls after one vector step.
                     if self.config.updates_per_vector_step is None:
                         update_count = max(1, self.config.updates_per_step * env.num_envs)
                     else:
@@ -341,6 +453,7 @@ class SACTrainer:
                 for metrics in env.pop_completed_metrics():
                     if completed_episodes >= self.config.num_episodes:
                         break
+                    eval_metrics = self._run_deterministic_eval(completed_episodes)
                     self.history.append_episode(
                         completed_episodes,
                         metrics,
@@ -348,6 +461,7 @@ class SACTrainer:
                         self.total_steps,
                         self.update_steps,
                         self.vector_steps,
+                        deterministic_eval_metrics=eval_metrics,
                     )
                     if metrics.total_reward > best_reward:
                         best_reward = metrics.total_reward
@@ -359,6 +473,7 @@ class SACTrainer:
                             reward=f"{metrics.total_reward:.2f}",
                             done=metrics.done_reason,
                             alpha=f"{self.last_update_stats.get('alpha', 0.0):.3f}",
+                            eval_success="" if eval_metrics is None else int(eval_metrics.success),
                         )
                     completed_episodes += 1
                     progress.update(1)
@@ -389,6 +504,7 @@ class SACTrainer:
 
     def save_outputs(self) -> None:
         df = self.history.to_frame()
+        deterministic_eval_rows = df.dropna(subset=["deterministic_eval_success"]) if not df.empty else df
         summary = {
             "episodes": len(df),
             "total_steps": self.total_steps,
@@ -400,6 +516,16 @@ class SACTrainer:
             "success_rate_last_100": float(100.0 * df["success"].tail(100).mean()) if not df.empty else 0.0,
             "divergence_rate_last_100": float(100.0 * df["diverged"].tail(100).mean()) if not df.empty else 0.0,
             "saturation_rate_last_100": float(100.0 * df["saturation_rate"].tail(100).mean()) if not df.empty else 0.0,
+            "deterministic_eval_count": float(len(deterministic_eval_rows)),
+            "deterministic_eval_success_rate": float(100.0 * deterministic_eval_rows["deterministic_eval_success"].mean())
+            if not deterministic_eval_rows.empty
+            else 0.0,
+            "deterministic_eval_last_success": float(deterministic_eval_rows["deterministic_eval_success"].iloc[-1])
+            if not deterministic_eval_rows.empty
+            else 0.0,
+            "deterministic_eval_last_convergence_time": float(deterministic_eval_rows["deterministic_eval_convergence_time"].iloc[-1])
+            if not deterministic_eval_rows.empty
+            else np.nan,
         }
         save_training_artifacts(df, self.config.results_dir, summary, algorithm="sac")
 

@@ -1,3 +1,10 @@
+"""Vectorized direct-surface SAC environment.
+
+This backend is optimized for large-scale GPU training. It mirrors the CPU
+`SACControlEnv` task definition but omits full trajectory export and the SMC
+baseline rollout so thousands of environments can step in parallel.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -28,6 +35,8 @@ DONE_REASON_STRINGS = {
 
 
 class BatchedSACDirectEnv:
+    """Torch-native SAC environment pool for direct control-surface commands."""
+
     state_dim = 22
 
     def __init__(
@@ -42,6 +51,7 @@ class BatchedSACDirectEnv:
         use_actuator_model: bool = False,
         actuator_tau: float = 0.08,
         delta_rate_limit_deg_s: float = 120.0,
+        success_delta_rate_limit_deg_s: float = 5.0,
         delta_limit_deg: float = 30.0,
         dynamics_dt: float = 0.001,
         control_dt: float = 0.005,
@@ -69,6 +79,7 @@ class BatchedSACDirectEnv:
             use_actuator_model=bool(use_actuator_model),
             actuator_tau=float(max(actuator_tau, 1e-6)),
             delta_rate_limit_deg_s=float(max(delta_rate_limit_deg_s, 0.0)),
+            success_delta_rate_limit_deg_s=float(max(success_delta_rate_limit_deg_s, 0.0)),
             terminate_on_success=terminate_on_success,
             seed=seed,
         )
@@ -158,6 +169,7 @@ class BatchedSACDirectEnv:
         return metrics
 
     def _reset_mask(self, mask: torch.Tensor) -> None:
+        """Reset only environments selected by `mask`, preserving active states."""
         indices = torch.nonzero(mask, as_tuple=False).flatten()
         if indices.numel() == 0:
             return
@@ -209,7 +221,7 @@ class BatchedSACDirectEnv:
         self.last_delta_rate_deg_s[indices] = 0.0
         self.actual_moment[indices] = 0.0
         errors = tracking_error_deg(self.vehicle_state, self.reference)
-        cost = tracking_error_norm(self.vehicle_state, self.reference)
+        cost = tracking_error_norm(self.vehicle_state, self.reference, self.reward_config)
         self.prev_errors[indices] = errors[indices]
         self.prev_error_norm[indices] = cost[indices]
         self.initial_error_deg[indices] = errors[indices]
@@ -233,6 +245,7 @@ class BatchedSACDirectEnv:
         self.max_overshoot_by_axis[indices] = 0.0
 
     def _apply_piecewise_switch(self, mask: torch.Tensor) -> None:
+        """Switch active stage3 environments to their second reference."""
         if self.config.scenario_mode != "stage3_piecewise":
             return
         switch_mask = mask & (~self.reference_switched) & (self.rl_step_count >= self.piecewise_switch_step)
@@ -249,7 +262,7 @@ class BatchedSACDirectEnv:
             ),
             dim=-1,
         )
-        cost = tracking_error_norm(self.vehicle_state, self.reference)
+        cost = tracking_error_norm(self.vehicle_state, self.reference, self.reward_config)
         self.prev_errors[switch_mask] = errors[switch_mask]
         self.prev_error_norm[switch_mask] = cost[switch_mask]
         self.reward_task_scale[switch_mask] = torch.clamp(cost[switch_mask], min=self.reward_config.task_scale_floor)
@@ -262,6 +275,7 @@ class BatchedSACDirectEnv:
         return active & self.reference_switched
 
     def step(self, actions: torch.Tensor) -> BatchedEnvStep:
+        """Advance all environments by one SAC decision step."""
         action_tensor = torch.as_tensor(actions, device=self.device, dtype=self.dtype)
         if action_tensor.ndim == 1:
             action_tensor = action_tensor.unsqueeze(0)
@@ -270,6 +284,8 @@ class BatchedSACDirectEnv:
         if action_tensor.shape[1] < 3:
             action_tensor = torch.nn.functional.pad(action_tensor, (0, 3 - action_tensor.shape[1]))
         clipped_action = torch.clamp(action_tensor[:, :3], -1.0, 1.0)
+        # Policy actions are normalized surface positions. Optional actuator
+        # dynamics keep the executed deltas closer to a physical command path.
         target_deltas = clipped_action * self.delta_limit_rad
         prev_deltas = self.last_deltas_rad.clone()
         if self.config.use_actuator_model:
@@ -315,10 +331,11 @@ class BatchedSACDirectEnv:
             current_reason = torch.where(active, current_reason, torch.zeros_like(current_reason))
             self.done_reason_code = torch.where((self.done_reason_code == 0) & (current_reason != 0), current_reason, self.done_reason_code)
 
-            rl_cost = tracking_error_norm(self.vehicle_state, self.reference)
+            rl_cost = tracking_error_norm(self.vehicle_state, self.reference, self.reward_config)
             band = inside_success_band(self.vehicle_state, self.reference, self.success_band_deg)
             hold_gate = inside_hold_gate(self.vehicle_state, self.reference, self.reward_config)
             success_allowed = self._success_allowed(active)
+            success_rate_ok = self.last_delta_rate_deg_s.abs().amax(dim=-1) <= self.config.success_delta_rate_limit_deg_s
             reward, raw_reward = compute_sac_reward(
                 rl_cost=rl_cost,
                 prev_error_norm=self.prev_error_norm,
@@ -341,14 +358,17 @@ class BatchedSACDirectEnv:
             self.prev_error_norm = torch.where(active, rl_cost, self.prev_error_norm)
             self.sim_step_count = self.sim_step_count + active.to(torch.long)
 
+            # Keep success semantics aligned with the CPU environment: tight
+            # attitude band, smooth per-axis delta rate, and sustained hold.
+            success_gate = active & band & success_allowed & success_rate_ok
             self.stable_hold_count = torch.where(
-                active & band & success_allowed,
+                success_gate,
                 self.stable_hold_count + 1,
                 torch.where(active, torch.zeros_like(self.stable_hold_count), self.stable_hold_count),
             )
-            first_success = active & band & success_allowed & (self.success_step_index < 0)
+            success_now = success_gate & (self.stable_hold_count >= self.stable_hold_required)
+            first_success = success_now & (self.success_step_index < 0)
             self.success_step_index = torch.where(first_success, self.sim_step_count, self.success_step_index)
-            success_now = active & success_allowed & (self.stable_hold_count >= self.stable_hold_required)
             self.done_reason_code = torch.where(success_now, torch.full_like(self.done_reason_code, 4), self.done_reason_code)
             done_now = active & ((current_reason != 0) | (success_now & self.config.terminate_on_success))
             done_this_step = done_this_step | done_now
@@ -449,6 +469,7 @@ class BatchedSACDirectEnv:
         )
 
     def _encode_state(self) -> torch.Tensor:
+        """Encode the 22-D observation used by the SAC policy."""
         errors = torch.stack(
             (
                 self.reference[:, 0] - self.vehicle_state.Alpha,
