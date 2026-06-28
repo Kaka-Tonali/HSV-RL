@@ -2,38 +2,36 @@ import numpy as np
 
 def coefficients_six_dof_fand_m(mach, alpha_rad, beta_rad, delta_e_rad, delta_a_rad, delta_r_rad, c, b, vel, omega_x_rad, omega_y_rad, omega_z_rad):
     """
-    根据飞行状态和舵偏角计算六自由度气动力/力矩系数。
-    这是从MATLAB脚本 "CoefficientsSixDoF_FandM.m" 完整转换而来的。
+    Compute six-degree-of-freedom aerodynamic force and moment coefficients.
 
-    重要单位说明:
-    - Mach: 马赫数 (无量纲)
-    - Alpha: 攻角 (弧度 rad) - 内部会转换为角度(deg)用于多项式计算
-    - Beta: 侧滑角 (弧度 rad)
-    - Delta_e, Delta_a, Delta_r: 舵偏角 (弧度 rad) - 内部会转换为角度(deg)用于多项式计算
-    - C, B: 参考弦长和翼展 (米 m)
-    - Vel: 速度 (米/秒 m/s)
-    - omega_x, omega_y, omega_z: 三轴角速度 (弧度/秒 rad/s)
+    Unit notes:
+    - mach: Mach number (dimensionless)
+    - alpha_rad: angle of attack (rad); converted to degrees for polynomial evaluation
+    - beta_rad: sideslip angle (rad)
+    - delta_e_rad, delta_a_rad, delta_r_rad: control-surface deflections (rad)
+    - c, b: reference chord and wingspan (m)
+    - vel: airspeed (m/s)
+    - omega_x_rad, omega_y_rad, omega_z_rad: body rates (rad/s)
 
     Args:
-        mach (float): 马赫数
-        alpha_rad (float): 攻角 (弧度)
-        beta_rad (float): 侧滑角 (弧度)
-        delta_e_rad (float): 升降舵舵偏 (弧度)
-        delta_a_rad (float): 副翼舵偏 (弧度)
-        delta_r_rad (float): 方向舵舵偏 (弧度)
-        c (float): 平均气动弦长 (m)
-        b (float): 翼展 (m)
-        vel (float): 速度 (m/s)
-        omega_x_rad (float): 滚转角速度 (rad/s)
-        omega_y_rad (float): 俯仰角速度 (rad/s)
-        omega_z_rad (float): 偏航角速度 (rad/s)
+        mach (float): Mach number.
+        alpha_rad (float): Angle of attack in radians.
+        beta_rad (float): Sideslip angle in radians.
+        delta_e_rad (float): Elevator deflection in radians.
+        delta_a_rad (float): Aileron deflection in radians.
+        delta_r_rad (float): Rudder deflection in radians.
+        c (float): Mean aerodynamic chord in meters.
+        b (float): Wingspan in meters.
+        vel (float): Airspeed in meters per second.
+        omega_x_rad (float): Roll rate in radians per second.
+        omega_y_rad (float): Pitch rate in radians per second.
+        omega_z_rad (float): Yaw rate in radians per second.
 
     Returns:
-        np.ndarray: 包含6个气动系数的数组 [CD, CL, CY, ml, mm, mn]
+        np.ndarray: Six aerodynamic coefficients [CD, CL, CY, ml, mm, mn].
     """
     
-    # --- 内部单位转换 ---
-    # 原始MATLAB脚本中的多项式是基于角度输入的，因此需要转换
+    # The polynomial model expects angular inputs in degrees.
     alpha = np.rad2deg(alpha_rad)
     le = np.rad2deg(delta_e_rad)
     re = np.rad2deg(delta_a_rad)
@@ -42,7 +40,7 @@ def coefficients_six_dof_fand_m(mach, alpha_rad, beta_rad, delta_e_rad, delta_a_
     # if not (0 <= mach <= 30):
     #     raise ValueError("Mach number is out of the valid range [0, 30]")
 
-    # --- 根据马赫数选择不同的气动参数模型 ---
+    # Select the aerodynamic coefficient model by Mach number.
     if mach <= 1.25:
         cl0 = -5.2491e-004 + alpha * 1.5746e-002 + (alpha * mach) * 6.0213e-03\
         - 3.4437e-004 * (alpha**2) + (alpha * mach)**2 * 1.4471E-04\
@@ -684,4 +682,3 @@ def coefficients_six_dof_fand_m(mach, alpha_rad, beta_rad, delta_e_rad, delta_a_
     mm = mm0 + mm_e + mm_a + mm_r + mm_q * omega_y_rad * c / (2 * vel)
 
     return np.array([cd, cl, cy, ml, mm, mn])
-

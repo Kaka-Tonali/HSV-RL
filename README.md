@@ -4,11 +4,12 @@ Hypersonic vehicle control simulation and reinforcement-learning experiments.
 
 Repository: <https://github.com/Kaka-Tonali/HSV-RL.git>
 
-HSV-RL is organized as a reusable Python package for three related workflows:
+HSV-RL is organized as a reusable Python package for four related workflows:
 
 - sliding-mode control (SMC) with control allocation as the classical baseline;
 - PPO-based adaptation of controller parameters;
 - SAC-based direct elevator/aileron/rudder command learning.
+- TD3 residual learning on top of the SMC command.
 
 The runtime package is under `src/hsv_rl`. Experiment entrypoints and YAML
 configs are under `experiments`.
@@ -33,8 +34,8 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-If you run only the root-level entry scripts from the repository root, editable
-installation is optional because those scripts add `src/` to `PYTHONPATH`.
+If you run only the root-level `main.py` entrypoint from the repository root,
+editable installation is optional because it adds `src/` to `PYTHONPATH`.
 
 ## Quick Start
 
@@ -47,9 +48,10 @@ python -m pytest
 Run short smoke checks:
 
 ```bash
-python main_smc.py --config_path experiments/configs/smc/smoke.yaml
-python main_ppo.py --config_path experiments/configs/ppo/smoke.yaml
-python main_sac.py --config_path experiments/configs/sac/smoke.yaml
+python main.py --experiment smc --config_path experiments/configs/smc/smoke.yaml
+python main.py --experiment ppo --config_path experiments/configs/ppo/smoke.yaml
+python main.py --experiment sac --config_path experiments/configs/sac/smoke.yaml
+python main.py --experiment td3 --config_path experiments/configs/td3/residual_smoke_gpu.yaml
 ```
 
 ## Architecture
@@ -105,9 +107,11 @@ HSV-RL/
       smc/          SMC simulation configs
       ppo/          PPO train/evaluate configs
       sac/          SAC train/evaluate configs
+      td3/          TD3 residual train/evaluate configs
     main_smc.py     SMC experiment entrypoint
     main_ppo.py     PPO experiment entrypoint
     main_sac.py     SAC experiment entrypoint
+    main_td3.py     TD3 residual experiment entrypoint
   src/hsv_rl/
     core/           state, command, units, and vehicle parameters
     physics/        atmosphere, aerodynamics, dynamics, integrators
@@ -118,9 +122,7 @@ HSV-RL/
       ppo/          PPO environment, agent, trainer, evaluator
       sac/          SAC environment, agent, trainer, evaluator
     plotting/       report and figure generation
-  main_smc.py       root wrapper for SMC
-  main_ppo.py       root wrapper for PPO
-  main_sac.py       root wrapper for SAC
+  main.py           root dispatcher; pass --experiment smc, ppo, sac, or td3
 ```
 
 ## SMC Baseline
@@ -128,7 +130,7 @@ HSV-RL/
 Run the default sliding-mode simulation:
 
 ```bash
-python main_smc.py --config_path experiments/configs/smc/default.yaml
+python main.py --experiment smc --config_path experiments/configs/smc/default.yaml
 ```
 
 Use `experiments/configs/smc/smoke.yaml` for a short sanity check.
@@ -166,19 +168,19 @@ results/smc/<run_name>/
 Train a stage2 SAC policy:
 
 ```bash
-python main_sac.py --config_path experiments/configs/sac/stage2.yaml
+python main.py --experiment sac --config_path experiments/configs/sac/stage2.yaml
 ```
 
 Evaluate a trained policy:
 
 ```bash
-python main_sac.py --config_path experiments/configs/sac/eval.yaml
+python main.py --experiment sac --config_path experiments/configs/sac/eval.yaml
 ```
 
 Run a mixed GPU-batch experiment:
 
 ```bash
-python main_sac.py --config_path experiments/configs/sac/stage2_mixed_gpu_4096_from_scratch.yaml
+python main.py --experiment sac --config_path experiments/configs/sac/stage2_mixed_gpu_4096_from_scratch.yaml
 ```
 
 Useful SAC configs:
@@ -251,12 +253,23 @@ evaluation/sac/<run_name>/
 PPO remains available for controller-parameter adaptation:
 
 ```bash
-python main_ppo.py --config_path experiments/configs/ppo/train.yaml
-python main_ppo.py --config_path experiments/configs/ppo/eval.yaml
-python main_ppo.py --config_path experiments/configs/ppo/both.yaml
+python main.py --experiment ppo --config_path experiments/configs/ppo/train.yaml
+python main.py --experiment ppo --config_path experiments/configs/ppo/eval.yaml
+python main.py --experiment ppo --config_path experiments/configs/ppo/both.yaml
 ```
 
 Use `experiments/configs/ppo/smoke.yaml` before long runs.
+
+## TD3 Residual Control
+
+TD3 residual experiments use the same root entrypoint:
+
+```bash
+python main.py --experiment td3 --config_path experiments/configs/td3/residual_stage2.yaml
+python main.py --experiment td3 --config_path experiments/configs/td3/residual_stage2_mixed.yaml
+```
+
+Use `experiments/configs/td3/residual_smoke_gpu.yaml` for a short GPU-batch sanity check.
 
 ## Extension Points
 
@@ -282,7 +295,7 @@ python -m pytest tests/test_sac_smoke.py tests/test_gpu_sac_env.py
 Syntax and whitespace checks:
 
 ```bash
-python -m compileall experiments src
+python -m compileall main.py experiments src
 git diff --check
 ```
 

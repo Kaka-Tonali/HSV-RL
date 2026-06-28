@@ -3,26 +3,24 @@ import numpy as np
 
 class AtmoState:
     def __init__(self, a, rho, g):
-        self.a = a  # 声速 (m/s)
-        self.rho = rho  # 空气密度 (kg/m^3)
-        self.g = g  # 重力加速度 (m/s^2)
+        self.a = a  # speed of sound (m/s)
+        self.rho = rho  # air density (kg/m^3)
+        self.g = g  # gravitational acceleration (m/s^2)
 
 def Atmo_get(h):
     h = float(np.asarray(h).squeeze())
 
-    # 常数定义
     Ro0 = 1.225  # kg/m^3
     P0 = 101325  # Pa
     T0 = 288.15  # K
     Re = 6356.766  # km
     g0 = 9.8  # m/s^2
 
-    # 高度换算为千米并计算地心距修正
-    h = abs(h) / 1000  # 转化为千米
+    # Convert altitude to kilometers and apply geopotential altitude correction.
+    h = abs(h) / 1000  # km
     H = h / (1 + h / Re)
     g = g0 * (Re / (Re + h)) ** 2
 
-    # 初始化变量
     T = 0
     P = 0
     rho = 0
@@ -68,14 +66,11 @@ def Atmo_get(h):
         P = P0 * ((2.2730 + 1.042 / 1000 * H) / 1000000) * W
         rho = Ro0 * (3.6411 / 1000000) * W
 
-    # 声速计算
     a = 20.0468 * math.sqrt(T)
 
-    # 返回结果
     return AtmoState(a, rho, g)
 
-# 测试函数
 if __name__ == "__main__":
-    h = 70000  # 输入高度（米）
+    h = 70000
     result = Atmo_get(h)
     print("Atmo:", result.rho)

@@ -4,11 +4,12 @@
 
 仓库地址：<https://github.com/Kaka-Tonali/HSV-RL.git>
 
-HSV-RL 是一个可复用的 Python 项目，主要支持三类实验：
+HSV-RL 是一个可复用的 Python 项目，主要支持四类实验：
 
 - 基准滑模控制 SMC 与控制分配仿真；
 - PPO 控制器参数自适应；
 - SAC 端到端舵面指令学习。
+- 基于 SMC 指令的 TD3 残差控制学习。
 
 核心运行时代码位于 `src/hsv_rl`，实验入口和 YAML 配置位于 `experiments`。
 
@@ -31,7 +32,7 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-如果只从仓库根目录运行 `main_smc.py`、`main_ppo.py`、`main_sac.py`，也可以不安装为 editable 包；这些入口脚本会自动把 `src/` 加入 `PYTHONPATH`。
+如果只从仓库根目录运行统一入口 `main.py`，也可以不安装为 editable 包；这个入口会自动把 `src/` 加入 `PYTHONPATH`。
 
 ## 快速开始
 
@@ -44,9 +45,10 @@ python -m pytest
 运行 smoke 检查：
 
 ```bash
-python main_smc.py --config_path experiments/configs/smc/smoke.yaml
-python main_ppo.py --config_path experiments/configs/ppo/smoke.yaml
-python main_sac.py --config_path experiments/configs/sac/smoke.yaml
+python main.py --experiment smc --config_path experiments/configs/smc/smoke.yaml
+python main.py --experiment ppo --config_path experiments/configs/ppo/smoke.yaml
+python main.py --experiment sac --config_path experiments/configs/sac/smoke.yaml
+python main.py --experiment td3 --config_path experiments/configs/td3/residual_smoke_gpu.yaml
 ```
 
 ## 框架结构
@@ -96,9 +98,11 @@ HSV-RL/
       smc/          SMC 仿真配置
       ppo/          PPO 训练与评估配置
       sac/          SAC 训练与评估配置
+      td3/          TD3 残差训练与评估配置
     main_smc.py     SMC 实验入口
     main_ppo.py     PPO 实验入口
     main_sac.py     SAC 实验入口
+    main_td3.py     TD3 残差实验入口
   src/hsv_rl/
     core/           状态、指令、单位、飞行器参数
     physics/        大气、气动、动力学、积分器
@@ -109,9 +113,7 @@ HSV-RL/
       ppo/          PPO 环境、智能体、训练器、评估器
       sac/          SAC 环境、智能体、训练器、评估器
     plotting/       图表与报告生成
-  main_smc.py       SMC 根目录入口
-  main_ppo.py       PPO 根目录入口
-  main_sac.py       SAC 根目录入口
+  main.py           根目录统一入口，通过 --experiment 选择 smc、ppo、sac 或 td3
 ```
 
 ## SMC 基准仿真
@@ -119,7 +121,7 @@ HSV-RL/
 运行默认滑模控制仿真：
 
 ```bash
-python main_smc.py --config_path experiments/configs/smc/default.yaml
+python main.py --experiment smc --config_path experiments/configs/smc/default.yaml
 ```
 
 短链路检查使用 `experiments/configs/smc/smoke.yaml`。
@@ -157,19 +159,19 @@ results/smc/<run_name>/
 训练 stage2 SAC：
 
 ```bash
-python main_sac.py --config_path experiments/configs/sac/stage2.yaml
+python main.py --experiment sac --config_path experiments/configs/sac/stage2.yaml
 ```
 
 评估已训练模型：
 
 ```bash
-python main_sac.py --config_path experiments/configs/sac/eval.yaml
+python main.py --experiment sac --config_path experiments/configs/sac/eval.yaml
 ```
 
 运行 mixed GPU-batch 实验：
 
 ```bash
-python main_sac.py --config_path experiments/configs/sac/stage2_mixed_gpu_4096_from_scratch.yaml
+python main.py --experiment sac --config_path experiments/configs/sac/stage2_mixed_gpu_4096_from_scratch.yaml
 ```
 
 常用 SAC 配置：
@@ -242,12 +244,23 @@ evaluation/sac/<run_name>/
 PPO 仍可用于控制器参数自适应：
 
 ```bash
-python main_ppo.py --config_path experiments/configs/ppo/train.yaml
-python main_ppo.py --config_path experiments/configs/ppo/eval.yaml
-python main_ppo.py --config_path experiments/configs/ppo/both.yaml
+python main.py --experiment ppo --config_path experiments/configs/ppo/train.yaml
+python main.py --experiment ppo --config_path experiments/configs/ppo/eval.yaml
+python main.py --experiment ppo --config_path experiments/configs/ppo/both.yaml
 ```
 
 长实验前建议先运行 `experiments/configs/ppo/smoke.yaml`。
+
+## TD3 残差控制
+
+TD3 残差实验也使用同一个根目录入口：
+
+```bash
+python main.py --experiment td3 --config_path experiments/configs/td3/residual_stage2.yaml
+python main.py --experiment td3 --config_path experiments/configs/td3/residual_stage2_mixed.yaml
+```
+
+短 GPU-batch 检查使用 `experiments/configs/td3/residual_smoke_gpu.yaml`。
 
 ## 扩展建议
 
@@ -273,7 +286,7 @@ python -m pytest tests/test_sac_smoke.py tests/test_gpu_sac_env.py
 语法与空白检查：
 
 ```bash
-python -m compileall experiments src
+python -m compileall main.py experiments src
 git diff --check
 ```
 
