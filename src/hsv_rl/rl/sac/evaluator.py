@@ -12,12 +12,12 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
-from hsv_rl.rl.evaluation import BaseEvaluator
+from hsv_rl.rl.base_env.evaluation import BaseEvaluator
 from hsv_rl.rl.sac.agent import SACAgent
 from hsv_rl.rl.sac.env import SACControlEnv, SACRewardConfig
 
 
-ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
+ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed"]
 
 
 @dataclass

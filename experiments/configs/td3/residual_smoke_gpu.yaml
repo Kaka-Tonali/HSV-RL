@@ -1,0 +1,44 @@
+mode: train
+paths:
+  run_name: residual_smoke_gpu
+training:
+  env_backend: gpu_batch
+  num_envs: 64
+  device: cuda
+  num_episodes: 8
+  max_rl_steps: 2
+  hidden_dim: 64
+  replay_size: 4096
+  batch_size: 32
+  start_steps: 1
+  updates_per_step: 1
+  updates_per_vector_step: 1
+  deterministic: true
+  scenario_mode: fixed
+  residual_limit_deg: [10.0, 10.0, 10.0]
+  fixed_lambda: 1.0
+  include_smc_delta_in_obs: true
+  residual_penalty_weight: 0.0
+  action_smoothing: 0.0
+  use_actuator_model: true
+  actuator_tau: 0.08
+  delta_rate_limit_deg_s: 180.0
+  success_delta_rate_limit_deg_s: 30.0
+  eval_freq: null
+evaluation:
+  num_episodes: 1
+  max_rl_steps: 2
+  duration_s: null
+  hidden_dim: 64
+  scenario_mode: fixed
+  residual_limit_deg: [10.0, 10.0, 10.0]
+  fixed_lambda: 1.0
+  include_smc_delta_in_obs: true
+  use_actuator_model: true
+  actuator_tau: 0.08
+  delta_rate_limit_deg_s: 180.0
+  success_delta_rate_limit_deg_s: 30.0
+save_interval: 100
+log_interval: 1
+verbose: false
+seed: 1

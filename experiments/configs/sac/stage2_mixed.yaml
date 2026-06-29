@@ -2,7 +2,7 @@
 mode: both
 paths:
   # Used as the directory suffix under models/sac, results/sac, and evaluation/sac.
-  run_name: 260627_stage2_gpu_mixed_test02
+  run_name: 260627_stage2_gpu_mixed
 training:
   # Use torch-native vectorized dynamics for large-scale parallel rollout.
   env_backend: gpu_batch

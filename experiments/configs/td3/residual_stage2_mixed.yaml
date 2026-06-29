@@ -1,0 +1,64 @@
+mode: both
+paths:
+  run_name: residual_td3_stage2_mixed
+training:
+  env_backend: gpu_batch
+  num_envs: 4096
+  device: cuda
+  num_episodes: 200000
+  max_rl_steps: 400
+  hidden_dim: 256
+  replay_size: 1000000
+  batch_size: 4096
+  start_steps: 8192
+  updates_per_step: 1
+  updates_per_vector_step: 32
+  lr_actor: 0.0003
+  lr_critic: 0.0003
+  gamma: 0.99
+  tau: 0.005
+  policy_noise: 0.2
+  noise_clip: 0.5
+  policy_delay: 2
+  exploration_noise: 0.1
+  deterministic: false
+  scenario_mode: stage2_mixed
+  residual_limit_deg: [20.0, 20.0, 20.0]
+  fixed_lambda: 1.0
+  include_smc_delta_in_obs: true
+  residual_penalty_weight: 0.0
+  action_smoothing: 0.6
+  use_actuator_model: true
+  actuator_tau: 0.08
+  delta_rate_limit_deg_s: 180.0
+  success_delta_rate_limit_deg_s: 30.0
+  terminate_on_success: true
+  init_model_dir: null
+  model_save_interval_vector_steps: 50
+  eval_freq: 1000
+evaluation:
+  num_episodes: 20
+  deterministic: false
+  max_rl_steps: 400
+  duration_s: 20.0
+  hidden_dim: 256
+  scenario_mode: stage2_mixed
+  residual_limit_deg: [20.0, 20.0, 20.0]
+  fixed_lambda: 1.0
+  include_smc_delta_in_obs: true
+  residual_penalty_weight: 0.0
+  action_smoothing: 0.6
+  use_actuator_model: true
+  actuator_tau: 0.08
+  delta_rate_limit_deg_s: 180.0
+  success_delta_rate_limit_deg_s: 30.0
+reward:
+  hold_rate_weight: 0.15
+  hold_rate_ref_deg_s: 100.0
+  hold_alpha_gate_deg: 0.3
+  hold_beta_gate_deg: 0.15
+  hold_mu_gate_deg: 0.3
+save_interval: 100
+log_interval: 10
+verbose: true
+seed: 1

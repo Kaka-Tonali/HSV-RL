@@ -1,15 +1,11 @@
-"""Vectorized SAC reward and gate utilities.
-
-These functions intentionally mirror `hsv_rl.rl.sac.env.SACControlEnv` so GPU
-batch training and CPU evaluation optimize the same task semantics.
-"""
+"""Vectorized tracking reward and gate utilities."""
 
 from __future__ import annotations
 
 import torch
 
-from hsv_rl.env_gpu.state import BatchedVehicleState
-from hsv_rl.env_gpu.config import BatchedSACRewardConfig
+from hsv_rl.core.batched_state import BatchedVehicleState
+from hsv_rl.rl.torch_env.config import BatchedTrackingRewardConfig
 
 
 RAD = 57.2958
@@ -29,7 +25,7 @@ def tracking_error_deg(vehicle_state: BatchedVehicleState, reference: torch.Tens
 def tracking_error_norm(
     vehicle_state: BatchedVehicleState,
     reference: torch.Tensor,
-    config: BatchedSACRewardConfig,
+    config: BatchedTrackingRewardConfig,
 ) -> torch.Tensor:
     """Return RMS tracking cost normalized by hold-gate degrees."""
     errors = tracking_error_deg(vehicle_state, reference)
@@ -54,7 +50,7 @@ def inside_success_band(vehicle_state: BatchedVehicleState, reference: torch.Ten
     return (errors[:, 0] < band_deg[0]) & (errors[:, 1] < band_deg[1]) & (errors[:, 2] < band_deg[2])
 
 
-def inside_hold_gate(vehicle_state: BatchedVehicleState, reference: torch.Tensor, config: BatchedSACRewardConfig) -> torch.Tensor:
+def inside_hold_gate(vehicle_state: BatchedVehicleState, reference: torch.Tensor, config: BatchedTrackingRewardConfig) -> torch.Tensor:
     errors = tracking_error_deg(vehicle_state, reference).abs()
     return (
         (errors[:, 0] < config.hold_alpha_gate_deg)
@@ -63,7 +59,7 @@ def inside_hold_gate(vehicle_state: BatchedVehicleState, reference: torch.Tensor
     )
 
 
-def compute_sac_reward(
+def compute_tracking_reward(
     *,
     rl_cost: torch.Tensor,
     prev_error_norm: torch.Tensor,
@@ -75,9 +71,9 @@ def compute_sac_reward(
     done_reason_code: torch.Tensor,
     reward_task_scale: torch.Tensor,
     delta_limit_rad: float,
-    config: BatchedSACRewardConfig,
+    config: BatchedTrackingRewardConfig,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Compute clipped and raw SAC rewards for every active environment."""
+    """Compute clipped and raw tracking rewards for every active environment."""
     task_scale = torch.clamp(reward_task_scale, min=config.task_scale_floor)
     normalized_error = rl_cost / task_scale
     normalized_progress = (prev_error_norm - rl_cost) / task_scale
