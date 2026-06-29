@@ -24,6 +24,16 @@ from .sac import (
     evaluate_sac,
     train_sac,
 )
+from .td3 import (
+    TD3Agent,
+    ResidualTD3ControlEnv,
+    TD3EvaluationConfig,
+    TD3Evaluator,
+    TD3Trainer,
+    TD3TrainingConfig,
+    evaluate_td3,
+    train_td3,
+)
 
 __all__ = [
     "PPOAgent",
@@ -43,11 +53,19 @@ __all__ = [
     "SACEvaluator",
     "SACTrainer",
     "SACTrainingConfig",
+    "TD3Agent",
+    "ResidualTD3ControlEnv",
+    "TD3EvaluationConfig",
+    "TD3Evaluator",
+    "TD3Trainer",
+    "TD3TrainingConfig",
     "ParameterAdapter",
     "RewardModel",
     "StateEncoder",
     "evaluate_ppo",
     "evaluate_sac",
+    "evaluate_td3",
     "train_ppo",
     "train_sac",
+    "train_td3",
 ]
