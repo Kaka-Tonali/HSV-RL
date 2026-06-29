@@ -20,7 +20,7 @@ from hsv_rl.rl.sac.trainer import SACTrainingConfig, train_sac
 import draccus
 
 
-ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
+ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed"]
 
 
 @dataclass

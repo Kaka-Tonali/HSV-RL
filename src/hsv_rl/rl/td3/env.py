@@ -336,8 +336,7 @@ class ResidualTD3ControlEnv(SACControlEnv):
             self._record_history(reward, raw_reward, rl_cost, base_cost, delta_rate_scalar)
             self.sim_step_count += 1
 
-            success_allowed = self._success_allowed()
-            inside_success_gate = success_allowed and inside_band and self.inside_success_delta_rate_gate()
+            inside_success_gate = inside_band and self.inside_success_delta_rate_gate()
             if inside_success_gate:
                 self.stable_hold_count += 1
             else:
@@ -357,7 +356,6 @@ class ResidualTD3ControlEnv(SACControlEnv):
             if self.done_reason != "success":
                 self.done_reason = "time_limit"
         if not done:
-            self._apply_piecewise_switch()
             self.pending_delta_smc_rad, self.pending_smc_controller_state = self._preview_smc_delta()
         if done and self.history.get("done_reason"):
             self.history["done_reason"][-1] = self.done_reason or ""

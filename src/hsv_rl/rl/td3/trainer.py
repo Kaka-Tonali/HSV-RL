@@ -20,7 +20,7 @@ from hsv_rl.rl.td3.env import ResidualTD3ControlEnv
 from hsv_rl.rl.torch_env.config import BatchedTrackingRewardConfig
 
 
-ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
+ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed"]
 
 
 @dataclass

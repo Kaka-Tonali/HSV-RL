@@ -206,7 +206,7 @@ training:
   batch_size: 4096            # replay minibatch size
   start_steps: 0              # random-action warmup transitions
   updates_per_vector_step: 32 # optimizer calls after one vector step
-  scenario_mode: stage2_mixed # fixed, stage1, stage2, stage2_mixed, stage3_piecewise
+  scenario_mode: stage2_mixed # fixed, stage1, stage2, stage2_mixed
   use_actuator_model: true
   actuator_tau: 0.08
   delta_rate_limit_deg_s: 180.0
@@ -279,26 +279,6 @@ Use `experiments/configs/td3/residual_smoke_gpu.yaml` for a short GPU-batch sani
 - Keep CPU/GPU SAC reward and success behavior aligned between `src/hsv_rl/rl/sac/env.py`, `src/hsv_rl/rl/sac/batched_env.py`, and `src/hsv_rl/rl/torch_env/reward.py`.
 - Add new plots or summaries under `src/hsv_rl/plotting`.
 
-## Testing
-
-Run all tests:
-
-```bash
-python -m pytest
-```
-
-Focused SAC checks:
-
-```bash
-python -m pytest tests/test_sac_smoke.py tests/test_gpu_sac_env.py
-```
-
-Syntax and whitespace checks:
-
-```bash
-python -m compileall main.py experiments src
-git diff --check
-```
 
 ## Troubleshooting
 

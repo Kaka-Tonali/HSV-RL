@@ -14,7 +14,7 @@ from hsv_rl.rl.torch_env.reward import (
     tracking_error_norm,
     tracking_error_sum_deg,
 )
-from hsv_rl.rl.torch_env.scenarios import sample_piecewise_tracking_scenarios, sample_tracking_scenarios, vehicle_state_from_scenarios
+from hsv_rl.rl.torch_env.scenarios import sample_tracking_scenarios, vehicle_state_from_scenarios
 
 
 DONE_REASON_STRINGS = {
@@ -85,7 +85,6 @@ class BatchedTrackingEnvBase:
         self.vehicle_updates_per_control_step = max(1, int(round(self.config.control_dt / self.config.dynamics_dt)))
         self.success_band_deg = (0.05, 0.01, 0.05)
         self.stable_hold_required = 300
-        self.piecewise_switch_step = max(1, int(self.config.max_rl_steps) // 2)
         self._completed_metrics: list[BatchedTrackingEpisodeMetrics] = []
         self._generator = torch.Generator(device=self.device)
         if seed is not None:
@@ -112,8 +111,6 @@ class BatchedTrackingEnvBase:
         self.last_deltas_rad = self._zeros(n, 3)
         self.last_delta_rate_deg_s = self._zeros(n, 3)
         self.actual_moment = self._zeros(n, 3)
-        self.second_reference = self._zeros(n, 3)
-        self.reference_switched = torch.zeros(n, device=self.device, dtype=torch.bool)
         self.prev_errors = self._zeros(n, 3)
         self.prev_error_norm = self._zeros(n)
         self.initial_error_deg = self._zeros(n, 3)
@@ -165,25 +162,14 @@ class BatchedTrackingEnvBase:
         indices = torch.nonzero(mask, as_tuple=False).flatten()
         if indices.numel() == 0:
             return
-        if self.config.scenario_mode == "stage3_piecewise":
-            scenarios, new_second_reference = sample_piecewise_tracking_scenarios(
-                int(indices.numel()),
-                deterministic=self.config.deterministic,
-                scenario_mode=self.config.scenario_mode,
-                device=self.device,
-                dtype=self.dtype,
-                generator=self._generator,
-            )
-        else:
-            scenarios = sample_tracking_scenarios(
-                int(indices.numel()),
-                deterministic=self.config.deterministic,
-                scenario_mode=self.config.scenario_mode,
-                device=self.device,
-                dtype=self.dtype,
-                generator=self._generator,
-            )
-            new_second_reference = scenarios[:, :3] / 57.2958
+        scenarios = sample_tracking_scenarios(
+            int(indices.numel()),
+            deterministic=self.config.deterministic,
+            scenario_mode=self.config.scenario_mode,
+            device=self.device,
+            dtype=self.dtype,
+            generator=self._generator,
+        )
         new_state, new_reference = vehicle_state_from_scenarios(scenarios)
         current = self.vehicle_state
         self.vehicle_state = BatchedVehicleState(
@@ -206,8 +192,6 @@ class BatchedTrackingEnvBase:
         for field_name in self.vehicle_state.__dataclass_fields__:
             getattr(self.vehicle_state, field_name)[indices] = getattr(new_state, field_name)
         self.reference[indices] = new_reference
-        self.second_reference[indices] = new_second_reference
-        self.reference_switched[indices] = False
         self.last_actions[indices] = 0.0
         self.last_deltas_rad[indices] = 0.0
         self.last_delta_rate_deg_s[indices] = 0.0
@@ -235,36 +219,6 @@ class BatchedTrackingEnvBase:
         self.tracking_iae[indices] = 0.0
         self.tracking_itae[indices] = 0.0
         self.max_overshoot_by_axis[indices] = 0.0
-
-    def _apply_piecewise_switch(self, mask: torch.Tensor) -> None:
-        """Switch active stage3 environments to their second reference."""
-        if self.config.scenario_mode != "stage3_piecewise":
-            return
-        switch_mask = mask & (~self.reference_switched) & (self.rl_step_count >= self.piecewise_switch_step)
-        if not bool(switch_mask.any().item()):
-            return
-        self.reference = self.reference.clone()
-        self.reference[switch_mask] = self.second_reference[switch_mask]
-        self.reference_switched[switch_mask] = True
-        errors = torch.stack(
-            (
-                self.reference[:, 0] - self.vehicle_state.Alpha,
-                self.reference[:, 1] - self.vehicle_state.Beta,
-                self.reference[:, 2] - self.vehicle_state.Mu,
-            ),
-            dim=-1,
-        )
-        cost = tracking_error_norm(self.vehicle_state, self.reference, self.reward_config)
-        self.prev_errors[switch_mask] = errors[switch_mask]
-        self.prev_error_norm[switch_mask] = cost[switch_mask]
-        self.reward_task_scale[switch_mask] = torch.clamp(cost[switch_mask], min=self.reward_config.task_scale_floor)
-        self.initial_error_deg[switch_mask] = tracking_error_deg(self.vehicle_state, self.reference)[switch_mask]
-        self.max_overshoot_by_axis[switch_mask] = 0.0
-
-    def _success_allowed(self, active: torch.Tensor) -> torch.Tensor:
-        if self.config.scenario_mode != "stage3_piecewise":
-            return active
-        return active & self.reference_switched
 
     def _update_episode_stats(
         self,

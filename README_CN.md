@@ -197,7 +197,7 @@ training:
   batch_size: 4096            # replay buffer minibatch 大小
   start_steps: 0              # 随机动作 warmup transition 数
   updates_per_vector_step: 32 # 每个 vector step 后做多少次优化
-  scenario_mode: stage2_mixed # fixed、stage1、stage2、stage2_mixed、stage3_piecewise
+  scenario_mode: stage2_mixed # fixed、stage1、stage2、stage2_mixed
   use_actuator_model: true
   actuator_tau: 0.08
   delta_rate_limit_deg_s: 180.0
@@ -270,26 +270,6 @@ python main.py --experiment td3 --config_path experiments/configs/td3/residual_s
 - 修改 SAC reward 或 success：需要同步 `src/hsv_rl/rl/sac/env.py`、`src/hsv_rl/rl/sac/batched_env.py` 和 `src/hsv_rl/rl/torch_env/reward.py`。
 - 新增图表或报告：放在 `src/hsv_rl/plotting` 下。
 
-## 测试
-
-运行全部测试：
-
-```bash
-python -m pytest
-```
-
-SAC 重点测试：
-
-```bash
-python -m pytest tests/test_sac_smoke.py tests/test_gpu_sac_env.py
-```
-
-语法与空白检查：
-
-```bash
-python -m compileall main.py experiments src
-git diff --check
-```
 
 ## 常见问题
 

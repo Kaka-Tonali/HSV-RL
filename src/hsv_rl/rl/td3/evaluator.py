@@ -14,7 +14,7 @@ from hsv_rl.rl.td3.agent import TD3Agent
 from hsv_rl.rl.td3.env import ResidualTD3ControlEnv
 
 
-ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
+ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed"]
 
 
 @dataclass

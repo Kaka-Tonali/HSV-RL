@@ -19,7 +19,7 @@ from hsv_rl.rl.sac.env import SACControlEnv, SACRewardConfig
 from hsv_rl.rl.torch_env.config import BatchedTrackingRewardConfig
 
 
-ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
+ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed"]
 
 
 @dataclass

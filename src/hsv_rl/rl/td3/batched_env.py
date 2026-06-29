@@ -230,7 +230,6 @@ class BatchedResidualTD3Env(BatchedTrackingEnvBase):
             rl_cost = tracking_error_norm(self.vehicle_state, self.reference, self.reward_config)
             band = inside_success_band(self.vehicle_state, self.reference, self.success_band_deg)
             hold_gate = inside_hold_gate(self.vehicle_state, self.reference, self.reward_config)
-            success_allowed = self._success_allowed(active)
             success_rate_ok = self.last_delta_rate_deg_s.abs().amax(dim=-1) <= self.config.success_delta_rate_limit_deg_s
             reward, raw_reward = compute_tracking_reward(
                 rl_cost=rl_cost,
@@ -257,7 +256,7 @@ class BatchedResidualTD3Env(BatchedTrackingEnvBase):
             self.prev_error_norm = torch.where(active, rl_cost, self.prev_error_norm)
             self.sim_step_count = self.sim_step_count + active.to(torch.long)
 
-            success_gate = active & band & success_allowed & success_rate_ok
+            success_gate = active & band & success_rate_ok
             self.stable_hold_count = torch.where(
                 success_gate,
                 self.stable_hold_count + 1,
@@ -277,7 +276,6 @@ class BatchedResidualTD3Env(BatchedTrackingEnvBase):
         done_this_step = done_this_step | time_limit
         step_reason = torch.where((step_reason == 0) & done_this_step, self.done_reason_code, step_reason)
         active_after_step = ~done_this_step
-        self._apply_piecewise_switch(active_after_step)
         self._update_pending_smc(active_after_step)
 
         if bool(done_this_step.any().item()):

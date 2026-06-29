@@ -1,6 +1,6 @@
 mode: both
 paths:
-  run_name: 260628_residual_td3_stage2
+  run_name: residual_td3_stage2
 training:
   env_backend: gpu_batch
   num_envs: 4096
