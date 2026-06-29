@@ -8,10 +8,10 @@ from typing import Mapping
 import torch
 
 from hsv_rl.control.config import BASE_CONTROLLER_PARAMS, DEFAULT_PARAM_SCALES
-from hsv_rl.env_gpu.aerodynamics import coefficients_six_dof_fand_m_torch
-from hsv_rl.env_gpu.config import BatchedVehicleParams
-from hsv_rl.env_gpu.dynamics import batched_actual_moment
-from hsv_rl.env_gpu.state import BatchedVehicleState
+from hsv_rl.core.batched_params import BatchedVehicleParams
+from hsv_rl.core.batched_state import BatchedVehicleState
+from hsv_rl.physics.aerodynamics_torch import coefficients_six_dof_fand_m_torch
+from hsv_rl.physics.dynamics_torch import batched_actual_moment
 
 
 RAD = 57.2958

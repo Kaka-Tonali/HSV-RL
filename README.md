@@ -114,13 +114,14 @@ HSV-RL/
     main_td3.py     TD3 residual experiment entrypoint
   src/hsv_rl/
     core/           state, command, units, and vehicle parameters
-    physics/        atmosphere, aerodynamics, dynamics, integrators
-    control/        sliding-mode controller and control allocation
+    physics/        NumPy/Torch atmosphere, aerodynamics, dynamics, integrators
+    control/        sliding-mode controller, torch SMC backend, and control allocation
     simulation/     simulation runner, stepper, recorder, metrics
-    env_gpu/        vectorized torch SAC environment
     rl/
       ppo/          PPO environment, agent, trainer, evaluator
-      sac/          SAC environment, agent, trainer, evaluator
+      torch_env/    shared torch-native batch env base, config, reward, scenarios
+      sac/          SAC CPU/batch environments, agent, trainer, evaluator
+      td3/          TD3 CPU/batch environments, agent, trainer, evaluator
     plotting/       report and figure generation
   main.py           root dispatcher; pass --experiment smc, ppo, sac, or td3
 ```
@@ -274,8 +275,8 @@ Use `experiments/configs/td3/residual_smoke_gpu.yaml` for a short GPU-batch sani
 ## Extension Points
 
 - Add new SMC gain schedules in `src/hsv_rl/control/config.py` or by passing controller parameter states.
-- Add new SAC curricula by updating both `src/hsv_rl/rl/sac/env.py` and `src/hsv_rl/env_gpu/reset.py`.
-- Keep CPU/GPU SAC reward and success behavior aligned between `src/hsv_rl/rl/sac/env.py`, `src/hsv_rl/env_gpu/sac_direct_env.py`, and `src/hsv_rl/env_gpu/reward.py`.
+- Add new SAC curricula by updating both `src/hsv_rl/rl/sac/env.py` and `src/hsv_rl/rl/torch_env/scenarios.py`.
+- Keep CPU/GPU SAC reward and success behavior aligned between `src/hsv_rl/rl/sac/env.py`, `src/hsv_rl/rl/sac/batched_env.py`, and `src/hsv_rl/rl/torch_env/reward.py`.
 - Add new plots or summaries under `src/hsv_rl/plotting`.
 
 ## Testing

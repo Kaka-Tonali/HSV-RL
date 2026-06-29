@@ -6,14 +6,6 @@ import torch
 
 
 @dataclass
-class BatchedEnvStep:
-    states: torch.Tensor
-    rewards: torch.Tensor
-    dones: torch.Tensor
-    infos: dict[str, torch.Tensor]
-
-
-@dataclass
 class BatchedVehicleState:
     Time: torch.Tensor
     V: torch.Tensor

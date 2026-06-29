@@ -105,13 +105,14 @@ HSV-RL/
     main_td3.py     TD3 残差实验入口
   src/hsv_rl/
     core/           状态、指令、单位、飞行器参数
-    physics/        大气、气动、动力学、积分器
-    control/        滑模控制器与控制分配
+    physics/        NumPy/Torch 大气、气动、动力学、积分器
+    control/        滑模控制器、torch SMC 后端与控制分配
     simulation/     仿真运行、步进、记录、指标
-    env_gpu/        向量化 torch SAC 环境
     rl/
       ppo/          PPO 环境、智能体、训练器、评估器
-      sac/          SAC 环境、智能体、训练器、评估器
+      torch_env/    共用 torch batch 环境基类、配置、奖励、场景采样
+      sac/          SAC CPU/batch 环境、智能体、训练器、评估器
+      td3/          TD3 CPU/batch 环境、智能体、训练器、评估器
     plotting/       图表与报告生成
   main.py           根目录统一入口，通过 --experiment 选择 smc、ppo、sac 或 td3
 ```
@@ -265,8 +266,8 @@ python main.py --experiment td3 --config_path experiments/configs/td3/residual_s
 ## 扩展建议
 
 - 新增 SMC 增益调度：优先改 `src/hsv_rl/control/config.py` 或传入 controller parameter state。
-- 新增 SAC curriculum：需要同时更新 `src/hsv_rl/rl/sac/env.py` 和 `src/hsv_rl/env_gpu/reset.py`。
-- 修改 SAC reward 或 success：需要同步 `src/hsv_rl/rl/sac/env.py`、`src/hsv_rl/env_gpu/sac_direct_env.py` 和 `src/hsv_rl/env_gpu/reward.py`。
+- 新增 SAC curriculum：需要同时更新 `src/hsv_rl/rl/sac/env.py` 和 `src/hsv_rl/rl/torch_env/scenarios.py`。
+- 修改 SAC reward 或 success：需要同步 `src/hsv_rl/rl/sac/env.py`、`src/hsv_rl/rl/sac/batched_env.py` 和 `src/hsv_rl/rl/torch_env/reward.py`。
 - 新增图表或报告：放在 `src/hsv_rl/plotting` 下。
 
 ## 测试

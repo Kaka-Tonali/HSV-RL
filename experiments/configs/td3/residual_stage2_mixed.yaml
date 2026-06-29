@@ -1,11 +1,11 @@
 mode: both
 paths:
-  run_name: 260628_residual_td3_stage2_mixed
+  run_name: 260629_residual_td3_stage2_mixed_test
 training:
   env_backend: gpu_batch
   num_envs: 4096
   device: cuda
-  num_episodes: 200000
+  num_episodes: 20000
   max_rl_steps: 400
   hidden_dim: 256
   replay_size: 1000000

@@ -12,11 +12,11 @@ import pandas as pd
 import torch
 from tqdm import tqdm
 
-from hsv_rl.env_gpu import BatchedSACDirectEnv
-from hsv_rl.env_gpu.config import BatchedSACRewardConfig
 from hsv_rl.rl.common import ensure_directories, mean_stats, save_training_artifacts
 from hsv_rl.rl.sac.agent import SACAgent, device as sac_device, set_global_seeds
+from hsv_rl.rl.sac.batched_env import BatchedSACDirectEnv
 from hsv_rl.rl.sac.env import SACControlEnv, SACRewardConfig
+from hsv_rl.rl.torch_env.config import BatchedTrackingRewardConfig
 
 
 ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed", "stage3_piecewise"]
@@ -195,7 +195,7 @@ class SACTrainer:
                 delta_rate_limit_deg_s=config.delta_rate_limit_deg_s,
                 success_delta_rate_limit_deg_s=config.success_delta_rate_limit_deg_s,
                 terminate_on_success=config.terminate_on_success,
-                reward_config=BatchedSACRewardConfig(**asdict(self.reward_config)),
+                reward_config=BatchedTrackingRewardConfig(**asdict(self.reward_config)),
                 seed=config.seed,
             )
             initial_state = self.env.reset()

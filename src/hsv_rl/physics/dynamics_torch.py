@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import torch
 
-from hsv_rl.env_gpu.aerodynamics import coefficients_six_dof_fand_m_torch
-from hsv_rl.env_gpu.atmosphere import batched_atmosphere
-from hsv_rl.env_gpu.config import BatchedVehicleParams
-from hsv_rl.env_gpu.state import BatchedVehicleState
+from hsv_rl.core.batched_params import BatchedVehicleParams
+from hsv_rl.core.batched_state import BatchedVehicleState
+from hsv_rl.physics.aerodynamics_torch import coefficients_six_dof_fand_m_torch
+from hsv_rl.physics.atmosphere_torch import batched_atmosphere
 
 
 def batched_actual_moment(

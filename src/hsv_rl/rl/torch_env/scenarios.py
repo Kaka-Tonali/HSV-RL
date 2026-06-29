@@ -1,11 +1,11 @@
-"""Scenario sampling and initial-state construction for batched SAC."""
+"""Scenario sampling and initial-state construction for torch tracking environments."""
 
 from __future__ import annotations
 
 import torch
 
-from hsv_rl.env_gpu.atmosphere import batched_atmosphere
-from hsv_rl.env_gpu.state import BatchedVehicleState
+from hsv_rl.core.batched_state import BatchedVehicleState
+from hsv_rl.physics.atmosphere_torch import batched_atmosphere
 
 
 RAD = 57.2958
@@ -102,7 +102,7 @@ def _sample_stage2_mixed_scenarios(
     return scenarios
 
 
-def sample_sac_piecewise_scenarios(
+def sample_piecewise_tracking_scenarios(
     num_envs: int,
     *,
     deterministic: bool,
@@ -155,7 +155,7 @@ def sample_sac_piecewise_scenarios(
     return scenarios, second_reference
 
 
-def sample_sac_scenarios(
+def sample_tracking_scenarios(
     num_envs: int,
     *,
     deterministic: bool,
@@ -164,7 +164,7 @@ def sample_sac_scenarios(
     dtype: torch.dtype,
     generator: torch.Generator | None,
 ) -> torch.Tensor:
-    """Sample the same SAC curriculum modes used by `SACControlEnv`."""
+    """Sample the shared tracking curriculum modes."""
     scenarios = torch.empty((num_envs, 6), device=device, dtype=dtype)
     if deterministic or scenario_mode == "fixed":
         scenarios[:, 0] = 8.0
@@ -186,7 +186,7 @@ def sample_sac_scenarios(
     if scenario_mode == "stage2_mixed":
         return _sample_stage2_mixed_scenarios(num_envs, device=device, dtype=dtype, generator=generator)
     if scenario_mode == "stage3_piecewise":
-        piecewise_scenarios, _second_reference = sample_sac_piecewise_scenarios(
+        piecewise_scenarios, _second_reference = sample_piecewise_tracking_scenarios(
             num_envs,
             deterministic=deterministic,
             scenario_mode=scenario_mode,

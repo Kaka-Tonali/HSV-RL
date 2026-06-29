@@ -6,22 +6,23 @@ from dataclasses import dataclass
 
 import torch
 
-from hsv_rl.env_gpu.config import BatchedSACEpisodeMetrics, BatchedSACRewardConfig
-from hsv_rl.env_gpu.dynamics import batched_actual_moment, batched_step_dynamics, stop_reason_codes
-from hsv_rl.env_gpu.reward import (
-    compute_sac_reward,
+from hsv_rl.control.smc_torch import BatchedSMCState, batched_smc_step
+from hsv_rl.core.batched_state import where_vehicle_state
+from hsv_rl.physics.dynamics_torch import batched_actual_moment, batched_step_dynamics, stop_reason_codes
+from hsv_rl.rl.interfaces import BatchedEnvStep
+from hsv_rl.rl.torch_env.config import BatchedTrackingEpisodeMetrics, BatchedTrackingRewardConfig
+from hsv_rl.rl.torch_env.reward import (
+    compute_tracking_reward,
     inside_hold_gate,
     inside_success_band,
     tracking_error_deg,
     tracking_error_norm,
 )
-from hsv_rl.env_gpu.sac_direct_env import BatchedSACDirectEnv, DONE_REASON_STRINGS
-from hsv_rl.env_gpu.smc import BatchedSMCState, batched_smc_step
-from hsv_rl.env_gpu.state import BatchedEnvStep, where_vehicle_state
+from hsv_rl.rl.torch_env.tracking_env import BatchedTrackingEnvBase, DONE_REASON_STRINGS
 
 
 @dataclass
-class BatchedTD3EpisodeMetrics(BatchedSACEpisodeMetrics):
+class BatchedTD3EpisodeMetrics(BatchedTrackingEpisodeMetrics):
     residual_norm_mean: float = 0.0
     residual_norm_max: float = 0.0
     delta_smc_norm_mean: float = 0.0
@@ -29,7 +30,7 @@ class BatchedTD3EpisodeMetrics(BatchedSACEpisodeMetrics):
     lambda_residual_mean: float = 0.0
 
 
-class BatchedResidualTD3Env(BatchedSACDirectEnv):
+class BatchedResidualTD3Env(BatchedTrackingEnvBase):
     """GPU batch environment for SMC plus TD3 residual surface commands."""
 
     state_dim = 25
@@ -57,7 +58,7 @@ class BatchedResidualTD3Env(BatchedSACDirectEnv):
         rl_dt: float = 0.05,
         duration: float = 30.0,
         terminate_on_success: bool = True,
-        reward_config: BatchedSACRewardConfig | None = None,
+        reward_config: BatchedTrackingRewardConfig | None = None,
         dtype: torch.dtype = torch.float32,
         seed: int | None = None,
     ) -> None:
@@ -231,7 +232,7 @@ class BatchedResidualTD3Env(BatchedSACDirectEnv):
             hold_gate = inside_hold_gate(self.vehicle_state, self.reference, self.reward_config)
             success_allowed = self._success_allowed(active)
             success_rate_ok = self.last_delta_rate_deg_s.abs().amax(dim=-1) <= self.config.success_delta_rate_limit_deg_s
-            reward, raw_reward = compute_sac_reward(
+            reward, raw_reward = compute_tracking_reward(
                 rl_cost=rl_cost,
                 prev_error_norm=self.prev_error_norm,
                 control_effort=control_effort,

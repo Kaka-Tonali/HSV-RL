@@ -1,4 +1,4 @@
-"""Dataclasses shared by the batched GPU SAC environment."""
+"""Dataclasses shared by torch-native RL tracking environments."""
 
 from __future__ import annotations
 
@@ -8,21 +8,8 @@ import torch
 
 
 @dataclass(frozen=True)
-class BatchedVehicleParams:
-    """Vehicle constants mirrored from the CPU simulation path."""
-
-    Mass: float = 63500.0
-    Jx: float = 569443.39
-    Jy: float = 5694433.39
-    Jz: float = 5694433.39
-    S: float = 334.73
-    b_span: float = 18.288
-    c_chord: float = 24.384
-
-
-@dataclass(frozen=True)
 class BatchedEnvConfig:
-    """Vectorized environment settings for one GPU-batch SAC rollout pool."""
+    """Vectorized environment settings for one torch rollout pool."""
 
     num_envs: int
     device: torch.device
@@ -45,8 +32,8 @@ class BatchedEnvConfig:
 
 
 @dataclass
-class BatchedSACRewardConfig:
-    """Torch-side copy of `SACRewardConfig` used without CPU object access."""
+class BatchedTrackingRewardConfig:
+    """Torch-side reward config for shared tracking environments."""
 
     error_penalty_weight: float = 0.7
     progress_weight: float = 5.0
@@ -67,7 +54,7 @@ class BatchedSACRewardConfig:
 
 
 @dataclass
-class BatchedSACEpisodeMetrics:
+class BatchedTrackingEpisodeMetrics:
     """Episode metrics emitted when individual batched environments finish."""
 
     total_reward: float = 0.0
