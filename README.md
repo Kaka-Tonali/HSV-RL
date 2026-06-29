@@ -28,7 +28,7 @@ Dependencies are declared in `pyproject.toml`: `numpy`, `pandas`,
 ```bash
 git clone https://github.com/Kaka-Tonali/HSV-RL.git
 cd HSV-RL
-conda create -n hsv_rl python=3.10 -y
+conda create -n hsv_rl python=3.12 -y
 conda activate hsv_rl
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
@@ -271,6 +271,53 @@ python main.py --experiment td3 --config_path experiments/configs/td3/residual_s
 ```
 
 Use `experiments/configs/td3/residual_smoke_gpu.yaml` for a short GPU-batch sanity check.
+
+## GPU-batch Sizing Guide
+
+The SAC and TD3 `gpu_batch` backends keep the vectorized environment, replay
+buffer, sampled minibatches, and network updates on the torch device. The
+current official large-batch configs use approximately this update intensity:
+
+```text
+updates_per_vector_step * batch_size / num_envs = 32
+```
+
+When increasing VRAM use, keep this ratio fixed first. The simplest rule is
+`batch_size = num_envs` with `updates_per_vector_step: 32`. This preserves the
+optimizer-sample budget per environment transition, although larger batches
+still change gradient noise and training dynamics.
+
+Do not use `replay_size` only as a VRAM filler. Size replay by the number of
+vector steps it covers:
+
+```text
+replay_window = replay_size / num_envs
+```
+
+A practical range is 300 to 1000 vector steps. For `stage2_mixed`, start around
+400 to 600. Very large replay buffers keep early off-policy samples alive for a
+long time and may hurt critic quality or final checkpoints.
+
+The table below targets SAC/TD3 `gpu_batch` training with `hidden_dim: 256` and
+`max_rl_steps: 400`. The VRAM estimates include typical PyTorch CUDA context
+and caching overhead. `num_episodes` means completed episodes, not gradient
+steps. For strict comparisons against the official configs, keep the official
+episode count and only adjust parallelism and batch size.
+
+| VRAM tier | Typical consumer GPUs | `num_envs` | `batch_size` | `start_steps` | `updates_per_vector_step` | `replay_size` | Suggested `num_episodes` | Estimated VRAM |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 4 GB | RTX 3050 4G, similar cards | 4096 | 4096 | 8192 | 32 | 2000000 | 100000-200000 | 1.5-2.5 GiB |
+| 6 GB | RTX 3060 Laptop 6G, GTX 1660 Ti | 8192 | 8192 | 16384 | 32 | 4000000 | 150000-250000 | 2.5-3.8 GiB |
+| 8 GB | RTX 4060 8G, RTX 3060 8G | 16384 | 16384 | 32768 | 32 | 8000000 | 200000 | 4-6 GiB |
+| 12 GB | RTX 4070 12G, RTX 3060 12G | 24576 | 24576 | 49152 | 32 | 12000000 | 200000-300000 | 6-8.5 GiB |
+| 16 GB | RTX 4070 Ti SUPER, RTX 4080 16G | 32768 | 32768 | 65536 | 32 | 16000000 | 200000-400000 | 8-11 GiB |
+| 24 GB | RTX 4090 24G | 49152 | 49152 | 98304 | 32 | 24000000 | 300000-400000 | 11-15 GiB |
+| 32 GB | RTX 5090 32G | 65536 | 65536 | 131072 | 32 | 32000000 | 400000 | 14-18 GiB |
+
+If a 24 GB or 32 GB GPU still has clear headroom, first scale `num_envs` and
+`batch_size` together. Increase `replay_size` up to 2x the table value only
+after training is stable and longer history is useful. A replay window above
+1000 vector steps is usually not a good default.
 
 ## Extension Points
 

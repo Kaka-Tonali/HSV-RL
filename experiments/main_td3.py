@@ -12,7 +12,8 @@ SRC_ROOT = PROJECT_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from hsv_rl.rl.sac.env import SACRewardConfig
+from hsv_rl.rl.base_env.direct_surface_env import ScenarioMode
+from hsv_rl.rl.td3.env import TD3RewardConfig
 from hsv_rl.rl.td3.evaluator import TD3EvaluationConfig, evaluate_td3
 from hsv_rl.rl.td3.trainer import TD3TrainingConfig, train_td3
 
@@ -40,7 +41,7 @@ class TrainingConfig:
     policy_delay: int = 2
     exploration_noise: float = 0.1
     deterministic: bool = False
-    scenario_mode: str = "stage2"
+    scenario_mode: ScenarioMode = "stage2"
     residual_limit_deg: list[float] = field(default_factory=lambda: [10.0, 10.0, 10.0])
     fixed_lambda: float = 1.0
     include_smc_delta_in_obs: bool = True
@@ -68,7 +69,7 @@ class EvaluationConfig:
     state_dim: int | None = None
     action_dim: int = 3
     hidden_dim: int = 256
-    scenario_mode: str = "stage2"
+    scenario_mode: ScenarioMode = "stage2"
     residual_limit_deg: list[float] = field(default_factory=lambda: [10.0, 10.0, 10.0])
     fixed_lambda: float = 1.0
     include_smc_delta_in_obs: bool = True
@@ -105,7 +106,7 @@ class MainConfig:
     mode: str = "train"
     training: TrainingConfig = field(default_factory=TrainingConfig)
     evaluation: EvaluationConfig = field(default_factory=EvaluationConfig)
-    reward: SACRewardConfig = field(default_factory=SACRewardConfig)
+    reward: TD3RewardConfig = field(default_factory=TD3RewardConfig)
     paths: PathConfig = field(default_factory=PathConfig)
     save_interval: int = 100
     log_interval: int = 10

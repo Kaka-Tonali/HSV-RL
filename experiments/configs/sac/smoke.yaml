@@ -1,16 +1,21 @@
-mode: both
+mode: train
 paths:
-  run_name: smoke
+  run_name: smoke_gpu_batch
 training:
-  num_episodes: 2
+  env_backend: gpu_batch
+  num_envs: 256
+  device: cuda
+  num_episodes: 8
   max_rl_steps: 2
   hidden_dim: 32
-  replay_size: 1024
-  batch_size: 2
+  replay_size: 4096
+  batch_size: 8
   start_steps: 1
   updates_per_step: 1
+  updates_per_vector_step: 1
   deterministic: true
   scenario_mode: fixed
+  action_smoothing: 0.0
 evaluation:
   num_episodes: 1
   max_rl_steps: 2

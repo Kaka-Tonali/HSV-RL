@@ -1,5 +1,4 @@
-from .evaluation import BaseEvaluator
-from .hsv_env_base import BaseHSVControlEnv
+from .base_env import BaseEvaluator, BaseHSVControlEnv
 from .interfaces import ActionBatch, RLAgent, RLEnvironment
 from .ppo import (
     PPOAgent,

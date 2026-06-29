@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from hsv_rl.rl.evaluation import BaseEvaluator
+from hsv_rl.rl.base_env.evaluation import BaseEvaluator
 from hsv_rl.rl.ppo.agent import PPOAgent
 from hsv_rl.rl.ppo.env import PPOControlEnv
 

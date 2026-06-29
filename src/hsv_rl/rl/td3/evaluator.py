@@ -3,18 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from hsv_rl.rl.evaluation import BaseEvaluator
-from hsv_rl.rl.sac.env import SACRewardConfig
+from hsv_rl.rl.base_env.evaluation import BaseEvaluator
+from hsv_rl.rl.base_env.direct_surface_env import ScenarioMode
 from hsv_rl.rl.td3.agent import TD3Agent
-from hsv_rl.rl.td3.env import ResidualTD3ControlEnv
-
-
-ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed"]
+from hsv_rl.rl.td3.env import ResidualTD3ControlEnv, TD3RewardConfig
 
 
 @dataclass
@@ -38,7 +35,7 @@ class TD3EvaluationConfig:
     actuator_tau: float = 0.08
     delta_rate_limit_deg_s: float = 180.0
     success_delta_rate_limit_deg_s: float = 30.0
-    reward_config: SACRewardConfig | None = None
+    reward_config: TD3RewardConfig | None = None
 
 
 class TD3Evaluator(BaseEvaluator):

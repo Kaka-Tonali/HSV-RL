@@ -15,7 +15,7 @@ HSV-RL 是一个可复用的 Python 项目，主要支持四类实验：
 
 ## 环境要求
 
-- Python 3.10+
+- Python 3.12
 - pip
 - 可运行 PyTorch 的 CPU 或 GPU 环境
 
@@ -262,6 +262,38 @@ python main.py --experiment td3 --config_path experiments/configs/td3/residual_s
 ```
 
 短 GPU-batch 检查使用 `experiments/configs/td3/residual_smoke_gpu.yaml`。
+
+## GPU-batch 训练规模建议
+
+SAC 和 TD3 的 `gpu_batch` 后端会把向量化环境、replay buffer、采样 batch 和网络更新放在 torch 设备上。当前官方大 batch 配置的网络更新强度约为：
+
+```text
+updates_per_vector_step * batch_size / num_envs = 32
+```
+
+调整显存占用时优先保持这个比值不变。最简单的做法是令 `batch_size = num_envs`，并保持 `updates_per_vector_step: 32`。这样每个环境 transition 对应的优化样本量基本不变，虽然更大的 batch 仍会改变梯度噪声和训练动态。
+
+不要只为了占满显存盲目放大 `replay_size`。建议用 replay 覆盖的 vector step 数来约束：
+
+```text
+replay_window = replay_size / num_envs
+```
+
+一般保持在 300 到 1000 个 vector steps；`stage2_mixed` 更推荐先用 400 到 600。过大的 replay 会长期保留早期旧策略样本，可能让 critic 或最终 checkpoint 变差。
+
+下面表格面向 `hidden_dim: 256`、`max_rl_steps: 400`、`env_backend: gpu_batch` 的 SAC/TD3 训练，显存估计包含 PyTorch CUDA context 和缓存分配器的常见额外开销。`num_episodes` 是完成的 episode 数，不是梯度步数；若要和官方配置严格对比，优先保持官方 episode 数，只调整并行度和 batch。
+
+| 显存档位 | 典型消费级显卡 | `num_envs` | `batch_size` | `start_steps` | `updates_per_vector_step` | `replay_size` | 建议 `num_episodes` | 预估显存 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 4 GB | RTX 3050 4G 等 | 4096 | 4096 | 8192 | 32 | 2000000 | 100000-200000 | 1.5-2.5 GiB |
+| 6 GB | RTX 3060 Laptop 6G、GTX 1660 Ti 等 | 8192 | 8192 | 16384 | 32 | 4000000 | 150000-250000 | 2.5-3.8 GiB |
+| 8 GB | RTX 4060 8G、RTX 3060 8G 等 | 16384 | 16384 | 32768 | 32 | 8000000 | 200000 | 4-6 GiB |
+| 12 GB | RTX 4070 12G、RTX 3060 12G 等 | 24576 | 24576 | 49152 | 32 | 12000000 | 200000-300000 | 6-8.5 GiB |
+| 16 GB | RTX 4070 Ti SUPER、RTX 4080 16G 等 | 32768 | 32768 | 65536 | 32 | 16000000 | 200000-400000 | 8-11 GiB |
+| 24 GB | RTX 4090 24G | 49152 | 49152 | 98304 | 32 | 24000000 | 300000-400000 | 11-15 GiB |
+| 32 GB | RTX 5090 32G | 65536 | 65536 | 131072 | 32 | 32000000 | 400000 | 14-18 GiB |
+
+如果 24 GB 或 32 GB 显卡仍有明显余量，优先把 `num_envs` 和 `batch_size` 等比例加大；只有在训练已经稳定、且需要更长历史样本时，才把 `replay_size` 提到表中数值的 2 倍。超过 1000 个 vector steps 的 replay 窗口通常不建议作为默认设置。
 
 ## 扩展建议
 

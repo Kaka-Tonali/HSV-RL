@@ -1,4 +1,4 @@
-"""Shared helpers for HSV reinforcement-learning control environments."""
+"""Base CPU environment utilities for HSV reinforcement-learning tasks."""
 
 from __future__ import annotations
 
@@ -175,3 +175,6 @@ class BaseHSVControlEnv:
 
     def _is_abnormal_episode(self) -> bool:
         raise NotImplementedError
+
+
+__all__ = ["BaseHSVControlEnv"]

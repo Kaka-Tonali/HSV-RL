@@ -6,7 +6,7 @@ from typing import Literal
 import numpy as np
 
 from hsv_rl.control.config import DEFAULT_PARAM_SCALES, controller_parameters_from_state
-from hsv_rl.rl.hsv_env_base import BaseHSVControlEnv
+from hsv_rl.rl.base_env import BaseHSVControlEnv
 from hsv_rl.rl.ppo.parameter_adapter import ParameterAdapter
 from hsv_rl.rl.ppo.reward import RewardModel
 from hsv_rl.rl.ppo.state_encoder import StateEncoder
@@ -438,4 +438,3 @@ class PPOControlEnv(BaseHSVControlEnv):
             done_reason=self.done_reason or "",
             abnormal=self._is_abnormal_episode(),
         )
-

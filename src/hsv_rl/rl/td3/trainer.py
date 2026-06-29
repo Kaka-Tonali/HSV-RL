@@ -13,14 +13,11 @@ import torch
 from tqdm import tqdm
 
 from hsv_rl.rl.common import ensure_directories, mean_stats, save_training_artifacts
-from hsv_rl.rl.sac.env import SACRewardConfig
+from hsv_rl.rl.base_env.direct_surface_env import ScenarioMode
 from hsv_rl.rl.td3.agent import TD3Agent, device as td3_device, set_global_seeds
 from hsv_rl.rl.td3.batched_env import BatchedResidualTD3Env
-from hsv_rl.rl.td3.env import ResidualTD3ControlEnv
+from hsv_rl.rl.td3.env import ResidualTD3ControlEnv, TD3RewardConfig
 from hsv_rl.rl.torch_env.config import BatchedTrackingRewardConfig
-
-
-ScenarioMode = Literal["fixed", "stage1", "stage2", "stage2_mixed"]
 
 
 @dataclass
@@ -55,7 +52,7 @@ class TD3TrainingConfig:
     delta_rate_limit_deg_s: float = 180.0
     success_delta_rate_limit_deg_s: float = 30.0
     terminate_on_success: bool = True
-    reward_config: SACRewardConfig | None = None
+    reward_config: TD3RewardConfig | None = None
     env_backend: Literal["cpu_single", "gpu_batch"] = "gpu_batch"
     num_envs: int = 1
     device: str | None = None
@@ -188,7 +185,7 @@ class TD3Trainer:
         set_global_seeds(config.seed)
         ensure_directories(config.model_dir, config.results_dir)
         self.torch_device = self._resolve_device(config.device)
-        self.reward_config = config.reward_config or SACRewardConfig()
+        self.reward_config = config.reward_config or TD3RewardConfig()
         if config.env_backend == "gpu_batch":
             self.env = BatchedResidualTD3Env(
                 num_envs=config.num_envs,
