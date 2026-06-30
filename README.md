@@ -16,7 +16,7 @@ configs are under `experiments`.
 
 ## Requirements
 
-- Python 3.10+
+- Python 3.12
 - pip
 - PyTorch-compatible CPU or GPU environment
 
@@ -31,7 +31,7 @@ cd HSV-RL
 conda create -n hsv_rl python=3.12 -y
 conda activate hsv_rl
 python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
+python -m pip install -e .
 ```
 
 If you run only the root-level `main.py` entrypoint from the repository root,
@@ -39,19 +39,19 @@ editable installation is optional because it adds `src/` to `PYTHONPATH`.
 
 ## Quick Start
 
-Run tests:
-
-```bash
-python -m pytest
-```
-
 Run short smoke checks:
 
 ```bash
-python main.py --experiment smc --config_path experiments/configs/smc/smoke.yaml
-python main.py --experiment ppo --config_path experiments/configs/ppo/smoke.yaml
+hsv_rl smc --config experiments/configs/smc/smoke.yaml
+hsv_rl ppo --config experiments/configs/ppo/smoke.yaml
+hsv_rl sac --config experiments/configs/sac/smoke.yaml
+hsv_rl td3 --config experiments/configs/td3/residual_smoke_gpu.yaml
+```
+
+The legacy dispatcher remains available:
+
+```bash
 python main.py --experiment sac --config_path experiments/configs/sac/smoke.yaml
-python main.py --experiment td3 --config_path experiments/configs/td3/residual_smoke_gpu.yaml
 ```
 
 ## Architecture
@@ -123,7 +123,7 @@ HSV-RL/
       sac/          SAC CPU/batch environments, agent, trainer, evaluator
       td3/          TD3 CPU/batch environments, agent, trainer, evaluator
     plotting/       report and figure generation
-  main.py           root dispatcher; pass --experiment smc, ppo, sac, or td3
+  main.py           legacy root dispatcher
 ```
 
 ## SMC Baseline
@@ -131,7 +131,7 @@ HSV-RL/
 Run the default sliding-mode simulation:
 
 ```bash
-python main.py --experiment smc --config_path experiments/configs/smc/default.yaml
+hsv_rl smc --config experiments/configs/smc/default.yaml
 ```
 
 Use `experiments/configs/smc/smoke.yaml` for a short sanity check.
@@ -169,19 +169,19 @@ results/smc/<run_name>/
 Train a stage2 SAC policy:
 
 ```bash
-python main.py --experiment sac --config_path experiments/configs/sac/stage2.yaml
+hsv_rl sac --config experiments/configs/sac/stage2.yaml
 ```
 
 Evaluate a trained policy:
 
 ```bash
-python main.py --experiment sac --config_path experiments/configs/sac/eval.yaml
+hsv_rl sac --config experiments/configs/sac/stage2.yaml --mode evaluate
 ```
 
 Run a mixed GPU-batch experiment:
 
 ```bash
-python main.py --experiment sac --config_path experiments/configs/sac/stage2_mixed_gpu_4096_from_scratch.yaml
+hsv_rl sac --config experiments/configs/sac/stage2_mixed.yaml
 ```
 
 Useful SAC configs:
@@ -189,8 +189,8 @@ Useful SAC configs:
 - `smoke.yaml`: short train-and-evaluate sanity check.
 - `stage1.yaml`: fixed reference with randomized initial attitude.
 - `stage2.yaml`: randomized reference and randomized initial attitude.
-- `stage2_mixed_gpu_4096_from_scratch.yaml`: current mixed up/down GPU-batch config from scratch with `num_envs: 4096` and `init_model_dir: null`.
-- `eval.yaml`: CPU evaluation config.
+- `stage2_mixed.yaml`: current mixed up/down GPU-batch config from scratch with `num_envs: 4096` and `init_model_dir: null`.
+- Evaluation settings live in each training YAML's `evaluation` section; use `--mode evaluate` to evaluate an existing checkpoint.
 
 Important SAC config fields:
 
@@ -254,9 +254,9 @@ evaluation/sac/<run_name>/
 PPO remains available for controller-parameter adaptation:
 
 ```bash
-python main.py --experiment ppo --config_path experiments/configs/ppo/train.yaml
-python main.py --experiment ppo --config_path experiments/configs/ppo/eval.yaml
-python main.py --experiment ppo --config_path experiments/configs/ppo/both.yaml
+hsv_rl ppo --config experiments/configs/ppo/train.yaml
+hsv_rl ppo --config experiments/configs/ppo/eval.yaml
+hsv_rl ppo --config experiments/configs/ppo/both.yaml
 ```
 
 Use `experiments/configs/ppo/smoke.yaml` before long runs.
@@ -266,8 +266,8 @@ Use `experiments/configs/ppo/smoke.yaml` before long runs.
 TD3 residual experiments use the same root entrypoint:
 
 ```bash
-python main.py --experiment td3 --config_path experiments/configs/td3/residual_stage2.yaml
-python main.py --experiment td3 --config_path experiments/configs/td3/residual_stage2_mixed.yaml
+hsv_rl td3 --config experiments/configs/td3/residual_stage2.yaml
+hsv_rl td3 --config experiments/configs/td3/residual_stage2_mixed.yaml
 ```
 
 Use `experiments/configs/td3/residual_smoke_gpu.yaml` for a short GPU-batch sanity check.
@@ -333,7 +333,7 @@ If Python cannot import `hsv_rl`, run commands from the repository root or
 install the project:
 
 ```bash
-python -m pip install -e ".[dev]"
+python -m pip install -e .
 ```
 
 If evaluation cannot find a model, check that `paths.run_name` and
