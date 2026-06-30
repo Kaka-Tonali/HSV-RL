@@ -5,8 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hsv-rl"
 version = "0.1.0"
-description = "Self-contained HSV control allocation and PPO simulation framework"
-requires-python = ">=3.10"
+description = "Hypersonic vehicle control simulation and reinforcement-learning experiments with SMC, PPO, SAC, and TD3"
+readme = "README.md"
+requires-python = ">=3.12"
 dependencies = [
   "numpy",
   "pandas",
@@ -16,12 +17,8 @@ dependencies = [
   "draccus",
 ]
 
-[project.optional-dependencies]
-dev = ["pytest"]
+[project.scripts]
+hsv_rl = "hsv_rl.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src", "."]

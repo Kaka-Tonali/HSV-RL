@@ -26,29 +26,29 @@ HSV-RL 是一个可复用的 Python 项目，主要支持四类实验：
 ```bash
 git clone https://github.com/Kaka-Tonali/HSV-RL.git
 cd HSV-RL
-conda create -n hsv_rl python=3.10 -y
+conda create -n hsv_rl python=3.12 -y
 conda activate hsv_rl
 python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
+python -m pip install -e .
 ```
 
 如果只从仓库根目录运行统一入口 `main.py`，也可以不安装为 editable 包；这个入口会自动把 `src/` 加入 `PYTHONPATH`。
 
 ## 快速开始
 
-运行测试：
-
-```bash
-python -m pytest
-```
-
 运行 smoke 检查：
 
 ```bash
-python main.py --experiment smc --config_path experiments/configs/smc/smoke.yaml
-python main.py --experiment ppo --config_path experiments/configs/ppo/smoke.yaml
+hsv_rl smc --config experiments/configs/smc/smoke.yaml
+hsv_rl ppo --config experiments/configs/ppo/smoke.yaml
+hsv_rl sac --config experiments/configs/sac/smoke.yaml
+hsv_rl td3 --config experiments/configs/td3/residual_smoke_gpu.yaml
+```
+
+旧的根目录入口仍然可用：
+
+```bash
 python main.py --experiment sac --config_path experiments/configs/sac/smoke.yaml
-python main.py --experiment td3 --config_path experiments/configs/td3/residual_smoke_gpu.yaml
 ```
 
 ## 框架结构
@@ -114,7 +114,7 @@ HSV-RL/
       sac/          SAC CPU/batch 环境、智能体、训练器、评估器
       td3/          TD3 CPU/batch 环境、智能体、训练器、评估器
     plotting/       图表与报告生成
-  main.py           根目录统一入口，通过 --experiment 选择 smc、ppo、sac 或 td3
+  main.py           兼容旧命令的根目录入口
 ```
 
 ## SMC 基准仿真
@@ -122,7 +122,7 @@ HSV-RL/
 运行默认滑模控制仿真：
 
 ```bash
-python main.py --experiment smc --config_path experiments/configs/smc/default.yaml
+hsv_rl smc --config experiments/configs/smc/default.yaml
 ```
 
 短链路检查使用 `experiments/configs/smc/smoke.yaml`。
@@ -160,19 +160,19 @@ results/smc/<run_name>/
 训练 stage2 SAC：
 
 ```bash
-python main.py --experiment sac --config_path experiments/configs/sac/stage2.yaml
+hsv_rl sac --config experiments/configs/sac/stage2.yaml
 ```
 
 评估已训练模型：
 
 ```bash
-python main.py --experiment sac --config_path experiments/configs/sac/eval.yaml
+hsv_rl sac --config experiments/configs/sac/stage2.yaml --mode evaluate
 ```
 
 运行 mixed GPU-batch 实验：
 
 ```bash
-python main.py --experiment sac --config_path experiments/configs/sac/stage2_mixed_gpu_4096_from_scratch.yaml
+hsv_rl sac --config experiments/configs/sac/stage2_mixed.yaml
 ```
 
 常用 SAC 配置：
@@ -180,8 +180,8 @@ python main.py --experiment sac --config_path experiments/configs/sac/stage2_mix
 - `smoke.yaml`：短训练和短评估链路检查。
 - `stage1.yaml`：固定目标，随机初始姿态。
 - `stage2.yaml`：随机目标，随机初始姿态。
-- `stage2_mixed_gpu_4096_from_scratch.yaml`：当前 mixed 上下行 GPU batch 从零训练配置，`num_envs: 4096` 且 `init_model_dir: null`。
-- `eval.yaml`：CPU 评估配置。
+- `stage2_mixed.yaml`：当前 mixed 上下行 GPU batch 从零训练配置，`num_envs: 4096` 且 `init_model_dir: null`。
+- 评估配置写在各训练 YAML 的 `evaluation` 段中；评估已有 checkpoint 时使用 `--mode evaluate` 覆盖运行模式。
 
 关键 SAC 配置字段：
 
@@ -245,9 +245,9 @@ evaluation/sac/<run_name>/
 PPO 仍可用于控制器参数自适应：
 
 ```bash
-python main.py --experiment ppo --config_path experiments/configs/ppo/train.yaml
-python main.py --experiment ppo --config_path experiments/configs/ppo/eval.yaml
-python main.py --experiment ppo --config_path experiments/configs/ppo/both.yaml
+hsv_rl ppo --config experiments/configs/ppo/train.yaml
+hsv_rl ppo --config experiments/configs/ppo/eval.yaml
+hsv_rl ppo --config experiments/configs/ppo/both.yaml
 ```
 
 长实验前建议先运行 `experiments/configs/ppo/smoke.yaml`。
@@ -257,8 +257,8 @@ python main.py --experiment ppo --config_path experiments/configs/ppo/both.yaml
 TD3 残差实验也使用同一个根目录入口：
 
 ```bash
-python main.py --experiment td3 --config_path experiments/configs/td3/residual_stage2.yaml
-python main.py --experiment td3 --config_path experiments/configs/td3/residual_stage2_mixed.yaml
+hsv_rl td3 --config experiments/configs/td3/residual_stage2.yaml
+hsv_rl td3 --config experiments/configs/td3/residual_stage2_mixed.yaml
 ```
 
 短 GPU-batch 检查使用 `experiments/configs/td3/residual_smoke_gpu.yaml`。
@@ -308,7 +308,7 @@ replay_window = replay_size / num_envs
 如果 Python 找不到 `hsv_rl`，请从仓库根目录运行命令，或先安装为 editable 包：
 
 ```bash
-python -m pip install -e ".[dev]"
+python -m pip install -e .
 ```
 
 如果评估找不到模型，检查 `paths.run_name` 和 `paths.model_root` 是否指向训练时保存的 checkpoint 目录。
