@@ -8,7 +8,7 @@ HSV-RL is organized as a reusable Python package for four related workflows:
 
 - sliding-mode control (SMC) with control allocation as the classical baseline;
 - PPO-based adaptation of controller parameters;
-- SAC-based direct elevator/aileron/rudder command learning.
+- SAC-based direct elevator/aileron/rudder command learning;
 - TD3 residual learning on top of the SMC command.
 
 The runtime package is under `src/hsv_rl`. Experiment entrypoints and YAML
@@ -48,6 +48,11 @@ hsv_rl sac --config experiments/configs/sac/smoke.yaml
 hsv_rl td3 --config experiments/configs/td3/residual_smoke_gpu.yaml
 ```
 
+The PPO/SAC/TD3 smoke YAMLs are intentionally short `mode: train` checks. They
+verify training, checkpoint, and training-report output paths, but they do not
+run formal evaluation unless you override the mode or use a `mode: both` /
+`mode: evaluate` config.
+
 The legacy dispatcher remains available:
 
 ```bash
@@ -78,25 +83,32 @@ experiments/main_smc.py
   -> physics.dynamics.step_dynamics()
 ```
 
-SAC uses direct surface commands:
+The RL control environments share the same attitude-tracking task, but the CPU
+and GPU implementations are separated by runtime needs:
 
 ```text
-experiments/main_sac.py
-  -> SACTrainer or SACEvaluator
-  -> SACControlEnv or BatchedSACDirectEnv
-  -> direct elevator/aileron/rudder commands
-  -> vehicle dynamics
+CPU evaluation / CPU single-env training:
+  BaseHSVControlEnv
+    -> DirectSurfaceControlEnv
+    -> SACControlEnv or ResidualTD3ControlEnv
+
+GPU batch training:
+  BatchedTrackingEnvBase
+    -> BatchedSACDirectEnv or BatchedResidualTD3Env
 ```
 
-`SACControlEnv` is the CPU environment used for CPU training, evaluation,
-full trajectory export, abnormal-episode export, and baseline comparison.
-`BatchedSACDirectEnv` is the torch-native vectorized backend used for large GPU
-batch training. The two paths should keep scenario sampling, reward terms, state
-encoding, action interpretation, and success semantics aligned.
+The CPU path keeps full trajectory history, SMC baseline replay, abnormal
+episode export, and evaluator artifacts. The GPU path keeps vectorized vehicle
+state, replay storage, and policy updates on a torch device for large batch
+training. Scenario sampling, reward terms, state encoding, success gates, and
+termination semantics should stay aligned between `rl/base_env` and
+`rl/torch_env`.
 
-Current SAC observations are 22-D. They include tracking errors, error
-derivatives, reference attitude, current attitude/rates, flight condition, last
-applied surface deflections, and normalized time.
+SAC directly outputs normalized elevator, aileron, and rudder commands. TD3
+uses the same tracking task but applies a learned residual on top of the SMC
+surface command. Current SAC observations are 22-D. TD3 observations are 25-D
+when `include_smc_delta_in_obs: true`, because the previewed SMC command is
+added to the SAC-style tracking observation.
 
 ## Repository Layout
 
@@ -118,10 +130,11 @@ HSV-RL/
     control/        sliding-mode controller, torch SMC backend, and control allocation
     simulation/     simulation runner, stepper, recorder, metrics
     rl/
+      base_env/     shared CPU env base, direct-surface task, evaluator base
       ppo/          PPO environment, agent, trainer, evaluator
       torch_env/    shared torch-native batch env base, config, reward, scenarios
-      sac/          SAC CPU/batch environments, agent, trainer, evaluator
-      td3/          TD3 CPU/batch environments, agent, trainer, evaluator
+      sac/          SAC action layer, batched env, agent, trainer, evaluator
+      td3/          TD3 residual layer, batched env, agent, trainer, evaluator
     plotting/       report and figure generation
   main.py           legacy root dispatcher
 ```
@@ -186,7 +199,7 @@ hsv_rl sac --config experiments/configs/sac/stage2_mixed.yaml
 
 Useful SAC configs:
 
-- `smoke.yaml`: short train-and-evaluate sanity check.
+- `smoke.yaml`: short train-only GPU-batch sanity check.
 - `stage1.yaml`: fixed reference with randomized initial attitude.
 - `stage2.yaml`: randomized reference and randomized initial attitude.
 - `stage2_mixed.yaml`: current mixed up/down GPU-batch config from scratch with `num_envs: 4096` and `init_model_dir: null`.
@@ -206,6 +219,7 @@ training:
   batch_size: 4096            # replay minibatch size
   start_steps: 0              # random-action warmup transitions
   updates_per_vector_step: 32 # optimizer calls after one vector step
+  eval_freq: 1000             # deterministic CPU eval interval in completed episodes
   scenario_mode: stage2_mixed # fixed, stage1, stage2, stage2_mixed
   use_actuator_model: true
   actuator_tau: 0.08
@@ -223,7 +237,7 @@ SAC action and success semantics:
 - The environment converts actions to surface deflections, then applies optional actuator lag and rate limiting.
 - Dense reward combines normalized tracking error, progress, control effort, surface-rate effort, hold-gate rate shaping, saturation penalty, hold bonus, and failure penalty.
 - Success requires the tight attitude band, `success_delta_rate_limit_deg_s`, and a continuous hold period.
-- Evaluation uses CPU `SACControlEnv` and writes the final detailed trajectory plus aggregate summary rows.
+- Evaluation uses CPU `SACControlEnv`, writes aggregate rows for all evaluation episodes, and writes `detailed_trajectory.csv` and figures from the final evaluated episode.
 
 Default SAC outputs:
 
@@ -249,6 +263,13 @@ evaluation/sac/<run_name>/
   figures/
 ```
 
+When `training.eval_freq` is positive, SAC also runs a periodic deterministic
+CPU evaluation during training. Those values are stored in `training_data.csv`
+under the `deterministic_eval_*` columns and summarized in
+`training_summary.csv`. This signal is different from the stochastic training
+episode `success` column and from the formal evaluator output under
+`evaluation/sac/<run_name>/`.
+
 ## PPO
 
 PPO remains available for controller-parameter adaptation:
@@ -261,6 +282,11 @@ hsv_rl ppo --config experiments/configs/ppo/both.yaml
 
 Use `experiments/configs/ppo/smoke.yaml` before long runs.
 
+PPO actions update bounded deltas for SMC controller parameters such as
+`gain_delta`, `integral_delta`, `A_a_eta_delta`, `B_a_eta_delta`, and
+`M_a_eta_delta`. PPO is therefore a controller-parameter adaptation baseline,
+not a direct surface-command policy.
+
 ## TD3 Residual Control
 
 TD3 residual experiments use the same root entrypoint:
@@ -270,7 +296,42 @@ hsv_rl td3 --config experiments/configs/td3/residual_stage2.yaml
 hsv_rl td3 --config experiments/configs/td3/residual_stage2_mixed.yaml
 ```
 
-Use `experiments/configs/td3/residual_smoke_gpu.yaml` for a short GPU-batch sanity check.
+Use `experiments/configs/td3/residual_smoke_gpu.yaml` for a short train-only
+GPU-batch sanity check.
+
+TD3 action semantics:
+
+- The policy outputs a normalized residual `[delta_e, delta_a, delta_r]`.
+- The environment scales it by `residual_limit_deg` and adds it to the current SMC surface command.
+- `fixed_lambda` controls the residual blending coefficient.
+- `include_smc_delta_in_obs: true` appends the previewed SMC command to the observation.
+- Training and evaluation CSVs include residual metrics such as `residual_norm`, `delta_smc_norm`, and `residual_to_smc_ratio`.
+
+Important TD3 config fields:
+
+```yaml
+mode: both
+paths:
+  run_name: residual_td3_stage2_mixed
+training:
+  env_backend: gpu_batch
+  num_envs: 4096
+  batch_size: 4096
+  updates_per_vector_step: 32
+  scenario_mode: stage2_mixed
+  residual_limit_deg: [20.0, 20.0, 20.0]
+  fixed_lambda: 1.0
+  include_smc_delta_in_obs: true
+  use_actuator_model: true
+  delta_rate_limit_deg_s: 180.0
+  success_delta_rate_limit_deg_s: 30.0
+  eval_freq: 1000
+```
+
+TD3 uses the same output layout as SAC, under `results/td3`, `models/td3`, and
+`evaluation/td3`. When `training.eval_freq` is positive, periodic deterministic
+CPU evaluation rows are written into `training_data.csv` under
+`deterministic_eval_*` columns and summarized in `training_summary.csv`.
 
 ## GPU-batch Sizing Guide
 
@@ -322,8 +383,10 @@ after training is stable and longer history is useful. A replay window above
 ## Extension Points
 
 - Add new SMC gain schedules in `src/hsv_rl/control/config.py` or by passing controller parameter states.
-- Add new SAC curricula by updating both `src/hsv_rl/rl/sac/env.py` and `src/hsv_rl/rl/torch_env/scenarios.py`.
-- Keep CPU/GPU SAC reward and success behavior aligned between `src/hsv_rl/rl/sac/env.py`, `src/hsv_rl/rl/sac/batched_env.py`, and `src/hsv_rl/rl/torch_env/reward.py`.
+- Add or change direct-surface scenarios in both `src/hsv_rl/rl/base_env/direct_surface_env.py` and `src/hsv_rl/rl/torch_env/scenarios.py`.
+- Keep CPU/GPU direct-surface reward and success behavior aligned between `src/hsv_rl/rl/base_env/direct_surface_env.py`, `src/hsv_rl/rl/torch_env/reward.py`, and the SAC/TD3 batched envs.
+- Add SAC-specific action semantics in `src/hsv_rl/rl/sac/env.py` and `src/hsv_rl/rl/sac/batched_env.py`.
+- Add TD3 residual semantics in `src/hsv_rl/rl/td3/env.py` and `src/hsv_rl/rl/td3/batched_env.py`.
 - Add new plots or summaries under `src/hsv_rl/plotting`.
 
 
@@ -342,7 +405,8 @@ If evaluation cannot find a model, check that `paths.run_name` and
 If GPU training is unstable, first reduce `training.num_envs` and
 `training.num_episodes` for a smoke run, then inspect `training_summary.csv`
 for `success_rate_last_100`, `divergence_rate_last_100`,
-`saturation_rate_last_100`, and `abnormal_episodes`.
+`saturation_rate_last_100`, `abnormal_episodes`, and, when available,
+`deterministic_eval_success_rate`.
 
 ## License
 

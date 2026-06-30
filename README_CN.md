@@ -8,7 +8,7 @@ HSV-RL 是一个可复用的 Python 项目，主要支持四类实验：
 
 - 基准滑模控制 SMC 与控制分配仿真；
 - PPO 控制器参数自适应；
-- SAC 端到端舵面指令学习。
+- SAC 端到端舵面指令学习；
 - 基于 SMC 指令的 TD3 残差控制学习。
 
 核心运行时代码位于 `src/hsv_rl`，实验入口和 YAML 配置位于 `experiments`。
@@ -45,6 +45,8 @@ hsv_rl sac --config experiments/configs/sac/smoke.yaml
 hsv_rl td3 --config experiments/configs/td3/residual_smoke_gpu.yaml
 ```
 
+PPO、SAC 和 TD3 的 smoke YAML 默认都是很短的 `mode: train` 检查，用于验证训练、checkpoint 和训练报告输出链路；它们不会运行正式评估，除非显式覆盖 mode，或使用 `mode: both` / `mode: evaluate` 配置。
+
 旧的根目录入口仍然可用：
 
 ```bash
@@ -64,7 +66,7 @@ YAML/CLI 配置
   -> CSV、轨迹、图像、模型 checkpoint
 ```
 
-SMC 走经典控制链路：
+SMC 经典控制链路：
 
 ```text
 experiments/main_smc.py
@@ -75,19 +77,22 @@ experiments/main_smc.py
   -> physics.dynamics.step_dynamics()
 ```
 
-SAC 走直接舵面控制链路：
+强化学习控制环境共享同一个姿态跟踪任务，但 CPU 和 GPU 实现按运行需求分层：
 
 ```text
-experiments/main_sac.py
-  -> SACTrainer 或 SACEvaluator
-  -> SACControlEnv 或 BatchedSACDirectEnv
-  -> 直接输出升降舵/副翼/方向舵指令
-  -> 飞行动力学
+CPU 评估 / CPU 单环境训练：
+  BaseHSVControlEnv
+    -> DirectSurfaceControlEnv
+    -> SACControlEnv 或 ResidualTD3ControlEnv
+
+GPU batch 训练：
+  BatchedTrackingEnvBase
+    -> BatchedSACDirectEnv 或 BatchedResidualTD3Env
 ```
 
-`SACControlEnv` 是 CPU 环境，用于 CPU 训练、评估、完整轨迹导出、异常 episode 导出和 SMC baseline 对比。`BatchedSACDirectEnv` 是 torch 向量化 GPU batch 环境，用于大规模并行采样训练。两条路径的场景采样、奖励项、状态编码、动作解释和成功判定需要保持一致。
+CPU 路径保留完整轨迹历史、SMC baseline 回放、异常 episode 导出和 evaluator 产物；GPU 路径把向量化飞行器状态、replay 存储和网络更新放在 torch 设备上，用于大批量训练。`rl/base_env` 和 `rl/torch_env` 之间需要保持场景采样、奖励项、状态编码、成功门限和终止语义一致。
 
-当前 SAC observation 是 22 维，包含跟踪误差、误差导数、当前参考指令、当前姿态/角速度、飞行条件、上一时刻实际舵偏和归一化时间。
+SAC 直接输出归一化升降舵、副翼、方向舵指令。TD3 使用同一个跟踪任务，但在 SMC 舵面指令上叠加学习到的残差。当前 SAC observation 是 22 维；当 `include_smc_delta_in_obs: true` 时，TD3 observation 是 25 维，因为会额外拼接预览的 SMC 舵面指令。
 
 ## 项目结构
 
@@ -109,10 +114,11 @@ HSV-RL/
     control/        滑模控制器、torch SMC 后端与控制分配
     simulation/     仿真运行、步进、记录、指标
     rl/
+      base_env/     共享 CPU 环境基类、直接舵面任务层、评估器基类
       ppo/          PPO 环境、智能体、训练器、评估器
       torch_env/    共用 torch batch 环境基类、配置、奖励、场景采样
-      sac/          SAC CPU/batch 环境、智能体、训练器、评估器
-      td3/          TD3 CPU/batch 环境、智能体、训练器、评估器
+      sac/          SAC 动作层、batch 环境、智能体、训练器、评估器
+      td3/          TD3 残差层、batch 环境、智能体、训练器、评估器
     plotting/       图表与报告生成
   main.py           兼容旧命令的根目录入口
 ```
@@ -155,7 +161,7 @@ results/smc/<run_name>/
   figures/
 ```
 
-## SAC 直接控制
+## SAC 端到端控制
 
 训练 stage2 SAC：
 
@@ -177,7 +183,7 @@ hsv_rl sac --config experiments/configs/sac/stage2_mixed.yaml
 
 常用 SAC 配置：
 
-- `smoke.yaml`：短训练和短评估链路检查。
+- `smoke.yaml`：短的 train-only GPU-batch 链路检查。
 - `stage1.yaml`：固定目标，随机初始姿态。
 - `stage2.yaml`：随机目标，随机初始姿态。
 - `stage2_mixed.yaml`：当前 mixed 上下行 GPU batch 从零训练配置，`num_envs: 4096` 且 `init_model_dir: null`。
@@ -197,6 +203,7 @@ training:
   batch_size: 4096            # replay buffer minibatch 大小
   start_steps: 0              # 随机动作 warmup transition 数
   updates_per_vector_step: 32 # 每个 vector step 后做多少次优化
+  eval_freq: 1000             # 每多少个完成 episode 运行一次确定性 CPU 评估
   scenario_mode: stage2_mixed # fixed、stage1、stage2、stage2_mixed
   use_actuator_model: true
   actuator_tau: 0.08
@@ -214,7 +221,7 @@ SAC 动作与成功判定：
 - 环境把动作转成舵偏，并可叠加执行机构一阶滞后与舵偏速率限制。
 - dense reward 包含归一化跟踪误差、误差进展、舵面幅值、舵偏速率、hold gate 内的速率惩罚、饱和惩罚、hold 奖励和失败惩罚。
 - 成功需要进入严格姿态误差带，同时满足 `success_delta_rate_limit_deg_s`，并连续保持一段时间。
-- 评估使用 CPU `SACControlEnv`，会写出最终详细轨迹和多 episode 汇总。
+- 评估使用 CPU `SACControlEnv`，会写出所有评估 episode 的汇总行；`detailed_trajectory.csv` 和图像来自最后一个被评估的 episode。
 
 默认 SAC 输出：
 
@@ -240,6 +247,8 @@ evaluation/sac/<run_name>/
   figures/
 ```
 
+当 `training.eval_freq` 为正数时，SAC 会在训练过程中周期性运行确定性 CPU 评估。结果写入 `training_data.csv` 的 `deterministic_eval_*` 列，并汇总到 `training_summary.csv`。这个信号不同于带探索噪声的训练 episode `success` 列，也不同于 `evaluation/sac/<run_name>/` 下的正式 evaluator 输出。
+
 ## PPO
 
 PPO 仍可用于控制器参数自适应：
@@ -252,6 +261,8 @@ hsv_rl ppo --config experiments/configs/ppo/both.yaml
 
 长实验前建议先运行 `experiments/configs/ppo/smoke.yaml`。
 
+PPO 动作会更新 SMC 控制器参数的有界增量，例如 `gain_delta`、`integral_delta`、`A_a_eta_delta`、`B_a_eta_delta` 和 `M_a_eta_delta`。因此这里的 PPO 是控制器参数自适应基线，不是直接舵面控制策略。
+
 ## TD3 残差控制
 
 TD3 残差实验也使用同一个根目录入口：
@@ -261,7 +272,38 @@ hsv_rl td3 --config experiments/configs/td3/residual_stage2.yaml
 hsv_rl td3 --config experiments/configs/td3/residual_stage2_mixed.yaml
 ```
 
-短 GPU-batch 检查使用 `experiments/configs/td3/residual_smoke_gpu.yaml`。
+短 train-only GPU-batch 检查使用 `experiments/configs/td3/residual_smoke_gpu.yaml`。
+
+TD3 动作语义：
+
+- policy 输出归一化残差 `[delta_e, delta_a, delta_r]`。
+- 环境用 `residual_limit_deg` 缩放残差，并把它叠加到当前 SMC 舵面指令上。
+- `fixed_lambda` 控制残差混合系数。
+- `include_smc_delta_in_obs: true` 会把预览的 SMC 指令拼接进 observation。
+- 训练和评估 CSV 会额外记录 `residual_norm`、`delta_smc_norm`、`residual_to_smc_ratio` 等残差指标。
+
+关键 TD3 配置字段：
+
+```yaml
+mode: both
+paths:
+  run_name: residual_td3_stage2_mixed
+training:
+  env_backend: gpu_batch
+  num_envs: 4096
+  batch_size: 4096
+  updates_per_vector_step: 32
+  scenario_mode: stage2_mixed
+  residual_limit_deg: [20.0, 20.0, 20.0]
+  fixed_lambda: 1.0
+  include_smc_delta_in_obs: true
+  use_actuator_model: true
+  delta_rate_limit_deg_s: 180.0
+  success_delta_rate_limit_deg_s: 30.0
+  eval_freq: 1000
+```
+
+TD3 的输出目录结构与 SAC 一致，分别位于 `results/td3`、`models/td3` 和 `evaluation/td3`。当 `training.eval_freq` 为正数时，训练过程中的周期性确定性 CPU 评估行会写入 `training_data.csv` 的 `deterministic_eval_*` 列，并汇总到 `training_summary.csv`。
 
 ## GPU-batch 训练规模建议
 
@@ -281,7 +323,7 @@ replay_window = replay_size / num_envs
 
 一般保持在 300 到 1000 个 vector steps；`stage2_mixed` 更推荐先用 400 到 600。过大的 replay 会长期保留早期旧策略样本，可能让 critic 或最终 checkpoint 变差。
 
-下面表格面向 `hidden_dim: 256`、`max_rl_steps: 400`、`env_backend: gpu_batch` 的 SAC/TD3 训练，显存估计包含 PyTorch CUDA context 和缓存分配器的常见额外开销。`num_episodes` 是完成的 episode 数，不是梯度步数；若要和官方配置严格对比，优先保持官方 episode 数，只调整并行度和 batch。
+下面表格面向 `hidden_dim: 256`、`max_rl_steps: 400`、`env_backend: gpu_batch` 的 SAC/TD3 训练，显存估计包含 PyTorch CUDA context 和缓存分配器的常见额外开销。`num_episodes` 是完成的 episode 数，不是梯度步数；若要和当前配置严格对比，优先保持当前 episode 数，只调整并行度和 batch。
 
 | 显存档位 | 典型消费级显卡 | `num_envs` | `batch_size` | `start_steps` | `updates_per_vector_step` | `replay_size` | 建议 `num_episodes` | 预估显存 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -298,8 +340,10 @@ replay_window = replay_size / num_envs
 ## 扩展建议
 
 - 新增 SMC 增益调度：优先改 `src/hsv_rl/control/config.py` 或传入 controller parameter state。
-- 新增 SAC curriculum：需要同时更新 `src/hsv_rl/rl/sac/env.py` 和 `src/hsv_rl/rl/torch_env/scenarios.py`。
-- 修改 SAC reward 或 success：需要同步 `src/hsv_rl/rl/sac/env.py`、`src/hsv_rl/rl/sac/batched_env.py` 和 `src/hsv_rl/rl/torch_env/reward.py`。
+- 新增或修改直接舵面任务场景：需要同步 `src/hsv_rl/rl/base_env/direct_surface_env.py` 和 `src/hsv_rl/rl/torch_env/scenarios.py`。
+- 修改直接舵面 reward 或 success：需要同步 `src/hsv_rl/rl/base_env/direct_surface_env.py`、`src/hsv_rl/rl/torch_env/reward.py` 和 SAC/TD3 的 batch 环境。
+- 新增 SAC 特有动作语义：放在 `src/hsv_rl/rl/sac/env.py` 和 `src/hsv_rl/rl/sac/batched_env.py`。
+- 新增 TD3 残差语义：放在 `src/hsv_rl/rl/td3/env.py` 和 `src/hsv_rl/rl/td3/batched_env.py`。
 - 新增图表或报告：放在 `src/hsv_rl/plotting` 下。
 
 
@@ -313,7 +357,7 @@ python -m pip install -e .
 
 如果评估找不到模型，检查 `paths.run_name` 和 `paths.model_root` 是否指向训练时保存的 checkpoint 目录。
 
-如果 GPU 训练不稳定，先降低 `training.num_envs` 和 `training.num_episodes` 做 smoke，再查看 `training_summary.csv` 里的 `success_rate_last_100`、`divergence_rate_last_100`、`saturation_rate_last_100` 和 `abnormal_episodes`。
+如果 GPU 训练不稳定，先降低 `training.num_envs` 和 `training.num_episodes` 做 smoke，再查看 `training_summary.csv` 里的 `success_rate_last_100`、`divergence_rate_last_100`、`saturation_rate_last_100`、`abnormal_episodes`，以及存在时的 `deterministic_eval_success_rate`。
 
 ## License
 
