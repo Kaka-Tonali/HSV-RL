@@ -217,21 +217,41 @@ def plot_training_report(frame: pd.DataFrame, output_dir: str | Path, algorithm:
         ),
     ]
     if algorithm == "ppo":
-        paths.append(
-            _line_plot(
-                frame,
-                output_dir,
-                "ppo_parameters",
-                "PPO Parameter Adaptation",
-                [
-                    "final_gain_delta",
-                    "final_integral_delta",
-                    "final_A_a_eta_delta",
-                    "final_B_a_eta_delta",
-                    "final_M_a_eta_delta",
-                ],
-                "parameter delta",
-            )
+        paths.extend(
+            [
+                _line_plot(
+                    frame,
+                    output_dir,
+                    "ppo_parameters",
+                    "PPO Parameter Adaptation",
+                    [
+                        "final_gain_delta",
+                        "final_integral_delta",
+                        "final_A_a_eta_delta",
+                        "final_B_a_eta_delta",
+                        "final_M_a_eta_delta",
+                    ],
+                    "parameter delta",
+                ),
+                _line_plot(
+                    frame,
+                    output_dir,
+                    "ppo_full_parameters",
+                    "PPO Full SMC Parameters",
+                    [
+                        "final_A_a",
+                        "final_B_a",
+                        "final_M_a",
+                        "final_A_aL",
+                        "final_B_aL",
+                        "final_M_aL",
+                        "final_A_a_eta",
+                        "final_B_a_eta",
+                        "final_M_a_eta",
+                    ],
+                    "SMC parameter",
+                ),
+            ]
         )
     if algorithm == "sac":
         paths.extend(

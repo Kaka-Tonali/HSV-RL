@@ -8,7 +8,7 @@ import numpy as np
 from hsv_rl.control.config import DEFAULT_PARAM_SCALES, controller_parameters_from_state
 from hsv_rl.rl.base_env import BaseHSVControlEnv
 from hsv_rl.rl.ppo.parameter_adapter import ParameterAdapter
-from hsv_rl.rl.ppo.reward import RewardModel
+from hsv_rl.rl.ppo.reward import RewardConfig, RewardModel
 from hsv_rl.rl.ppo.state_encoder import StateEncoder
 from hsv_rl.rl.ppo.termination import TerminationMonitor
 from hsv_rl.simulation.config import TimeConfig
@@ -50,15 +50,18 @@ class PPOControlEnv(BaseHSVControlEnv):
         total_training_episodes: int = 12000,
         use_baseline_comparison: bool = True,
         initial_param_mode: Literal["base", "override"] = "base",
+        parameter_action_mode: Literal["delta", "direct", "full_direct"] = "delta",
         baseline_reward_weight: float = 1.0,
         results_dir: str | None = None,
         save_abnormal_episodes: bool = True,
         time_config: TimeConfig | None = None,
         terminate_on_success: bool = True,
+        parameter_penalty_weight: float = 0.08,
     ) -> None:
         self.total_training_episodes = max(int(total_training_episodes), 1)
         self.use_baseline_comparison = use_baseline_comparison
         self.initial_param_mode = initial_param_mode
+        self.parameter_action_mode = parameter_action_mode
         self.baseline_reward_weight = baseline_reward_weight
 
         self.stable_hold_required = 20
@@ -71,7 +74,9 @@ class PPOControlEnv(BaseHSVControlEnv):
         }
 
         self.parameter_adapter = ParameterAdapter()
-        self.reward_model = RewardModel()
+        self.action_dim = self.parameter_adapter.action_dim_for_mode(self.parameter_action_mode)
+        self.state_dim = 15 + self.action_dim
+        self.reward_model = RewardModel(RewardConfig(parameter_penalty_weight=parameter_penalty_weight))
         self.state_encoder = StateEncoder()
         self.termination_monitor = TerminationMonitor()
 
@@ -115,6 +120,13 @@ class PPOControlEnv(BaseHSVControlEnv):
         return alpha_ref, beta_ref, mu_ref, alpha0, beta0, mu0
 
     def _sample_parameter_state(self) -> dict[str, float]:
+        if self.parameter_action_mode == "full_direct":
+            values = {}
+            for key in self.parameter_adapter.full_direct_param_order:
+                low, high = self.parameter_adapter.config.full_direct_param_bounds[key]
+                values[key] = float(np.random.uniform(low, high))
+            return values
+
         delta = {
             "gain_delta": float(np.random.uniform(-0.05, 0.10)),
             "integral_delta": float(np.random.uniform(-0.05, 0.05)),
@@ -133,15 +145,21 @@ class PPOControlEnv(BaseHSVControlEnv):
         self._reset_common_episode_state(episode_index)
         self.base_saturation_count = 0
         self.base_large_moment_error_count = 0
-        self.last_action = np.zeros(len(self.parameter_adapter.param_delta_order), dtype=np.float32)
+        self.last_action = np.zeros(self.parameter_adapter.action_dim_for_mode(self.parameter_action_mode), dtype=np.float32)
 
         scenario = scenario_override or (self._deterministic_scenario() if self.deterministic else self._generate_random_scenario(episode_index))
         self._reset_vehicle_scenario(scenario)
 
         if parameter_state_override is not None:
-            self.current_param_state = self.parameter_adapter.clip(parameter_state_override)
+            if self.parameter_action_mode == "full_direct":
+                self.current_param_state = self.parameter_adapter.full_direct_state_from_mapping(parameter_state_override)
+            else:
+                self.current_param_state = self.parameter_adapter.clip(parameter_state_override)
         elif self.initial_param_mode == "base":
-            self.current_param_state = self.parameter_adapter.clip(DEFAULT_PARAM_SCALES)
+            if self.parameter_action_mode == "full_direct":
+                self.current_param_state = self.parameter_adapter.default_full_direct_state()
+            else:
+                self.current_param_state = self.parameter_adapter.clip(DEFAULT_PARAM_SCALES)
         else:
             self.current_param_state = self._sample_parameter_state()
         self.controller_state.current_param_state = dict(self.current_param_state)
@@ -192,6 +210,10 @@ class PPOControlEnv(BaseHSVControlEnv):
             "action_2",
             "action_3",
             "action_4",
+            "action_5",
+            "action_6",
+            "action_7",
+            "action_8",
             "gain_delta",
             "integral_delta",
             "A_a_eta_delta",
@@ -202,6 +224,12 @@ class PPOControlEnv(BaseHSVControlEnv):
             "A_a_eta",
             "B_a_eta",
             "M_a_eta",
+            "A_a",
+            "B_a",
+            "M_a",
+            "A_aL",
+            "B_aL",
+            "M_aL",
             "reward",
             "raw_reward",
             "relative_reward",
@@ -294,12 +322,15 @@ class PPOControlEnv(BaseHSVControlEnv):
             "base_cost": base_cost,
             "done_reason": self.done_reason or "",
         }
-        for idx in range(5):
-            row[f"action_{idx}"] = float(self.last_action[idx])
+        for idx in range(9):
+            row[f"action_{idx}"] = float(self.last_action[idx]) if idx < self.last_action.size else np.nan
         for key in self.parameter_adapter.param_delta_order:
-            row[key] = self.current_param_state[key]
+            row[key] = self.current_param_state.get(key, np.nan)
         for key in ("gain_scale", "integral_scale", "A_a_eta", "B_a_eta", "M_a_eta"):
-            row[key] = self.current_param_state[key]
+            row[key] = self.current_param_state.get(key, np.nan)
+        full_state = controller_parameters_from_state(self.current_param_state).as_dict()
+        for key in self.parameter_adapter.full_direct_param_order:
+            row[key] = full_state[key]
         for key in self.history:
             self.history[key].append(row[key])
 
@@ -316,10 +347,18 @@ class PPOControlEnv(BaseHSVControlEnv):
             action = np.asarray(action_tuple[0], dtype=np.float32).reshape(-1)
         else:
             action = np.asarray(action_tuple, dtype=np.float32).reshape(-1)
-        if action.size < len(self.parameter_adapter.param_delta_order):
-            action = np.pad(action, (0, len(self.parameter_adapter.param_delta_order) - action.size), constant_values=0.0)
-        self.last_action = np.clip(action[: len(self.parameter_adapter.param_delta_order)], -1.0, 1.0).astype(np.float32)
-        self.current_param_state = self.parameter_adapter.apply_action_target(self.current_param_state, self.last_action)
+        action_dim = self.parameter_adapter.action_dim_for_mode(self.parameter_action_mode)
+        if self.parameter_action_mode == "full_direct" and action.size < action_dim:
+            raise ValueError(f"full_direct actions must have at least {action_dim} values; got {action.size}")
+        if action.size < action_dim:
+            action = np.pad(action, (0, action_dim - action.size), constant_values=0.0)
+        self.last_action = np.clip(action[:action_dim], -1.0, 1.0).astype(np.float32)
+        if self.parameter_action_mode == "full_direct":
+            self.current_param_state = self.parameter_adapter.action_to_full_direct_parameter_state(self.last_action)
+        elif self.parameter_action_mode == "direct":
+            self.current_param_state = self.parameter_adapter.action_to_direct_parameter_state(self.last_action)
+        else:
+            self.current_param_state = self.parameter_adapter.apply_action_target(self.current_param_state, self.last_action)
         self.controller_state.current_param_state = dict(self.current_param_state)
         controller_params = controller_parameters_from_state(self.current_param_state)
         base_controller_params = controller_parameters_from_state(DEFAULT_PARAM_SCALES)

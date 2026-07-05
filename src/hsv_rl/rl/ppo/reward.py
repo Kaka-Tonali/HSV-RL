@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from hsv_rl.control.config import DEFAULT_PARAM_SCALES
+from hsv_rl.control.config import DEFAULT_PARAM_SCALES, default_controller_parameter_state
+from hsv_rl.rl.ppo.parameter_adapter import FULL_DIRECT_PARAM_BOUNDS, FULL_DIRECT_PARAM_ORDER
 
 
 @dataclass
@@ -30,6 +31,15 @@ class RewardModel:
 
     def parameter_deviation_penalty(self, parameter_state: dict[str, float]) -> float:
         cfg = self.config
+        if all(key in parameter_state for key in FULL_DIRECT_PARAM_ORDER):
+            default_state = default_controller_parameter_state()
+            deviations = []
+            for key in FULL_DIRECT_PARAM_ORDER:
+                low, high = FULL_DIRECT_PARAM_BOUNDS[key]
+                span = max(high - low, 1e-8)
+                deviations.append(abs(float(parameter_state[key]) - default_state[key]) / span)
+            return float(cfg.parameter_penalty_weight * sum(deviations))
+
         eta_deviation = (
             abs(parameter_state["A_a_eta"] - DEFAULT_PARAM_SCALES["A_a_eta"])
             + abs(parameter_state["B_a_eta"] - DEFAULT_PARAM_SCALES["B_a_eta"])

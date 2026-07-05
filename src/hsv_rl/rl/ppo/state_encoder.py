@@ -40,6 +40,36 @@ class StateEncoder:
         rad = env.rad
         moment_error = env.moment_error_vector(env.controller_state)
         cfg = self.config
+        parameter_action_mode = getattr(env, "parameter_action_mode", "delta")
+        if parameter_action_mode == "full_direct":
+            parameter_values = [
+                env.parameter_adapter.normalized_full_direct_value(env.current_param_state, "A_a"),
+                env.parameter_adapter.normalized_full_direct_value(env.current_param_state, "B_a"),
+                env.parameter_adapter.normalized_full_direct_value(env.current_param_state, "M_a"),
+                env.parameter_adapter.normalized_full_direct_value(env.current_param_state, "A_aL"),
+                env.parameter_adapter.normalized_full_direct_value(env.current_param_state, "B_aL"),
+                env.parameter_adapter.normalized_full_direct_value(env.current_param_state, "M_aL"),
+                env.parameter_adapter.normalized_full_direct_value(env.current_param_state, "A_a_eta"),
+                env.parameter_adapter.normalized_full_direct_value(env.current_param_state, "B_a_eta"),
+                env.parameter_adapter.normalized_full_direct_value(env.current_param_state, "M_a_eta"),
+            ]
+        elif parameter_action_mode == "direct":
+            parameter_values = [
+                env.parameter_adapter.normalized_direct_value(env.current_param_state, "gain_scale"),
+                env.parameter_adapter.normalized_direct_value(env.current_param_state, "integral_scale"),
+                env.parameter_adapter.normalized_direct_value(env.current_param_state, "A_a_eta"),
+                env.parameter_adapter.normalized_direct_value(env.current_param_state, "B_a_eta"),
+                env.parameter_adapter.normalized_direct_value(env.current_param_state, "M_a_eta"),
+            ]
+        else:
+            parameter_values = [
+                env.parameter_adapter.normalized_delta(env.current_param_state, "gain_delta"),
+                env.parameter_adapter.normalized_delta(env.current_param_state, "integral_delta"),
+                env.parameter_adapter.normalized_delta(env.current_param_state, "A_a_eta_delta"),
+                env.parameter_adapter.normalized_delta(env.current_param_state, "B_a_eta_delta"),
+                env.parameter_adapter.normalized_delta(env.current_param_state, "M_a_eta_delta"),
+            ]
+
         state_values = [
             np.clip(e_alpha * rad / cfg.e_alpha_max, -1.0, 1.0),
             np.clip(e_beta * rad / cfg.e_beta_max, -1.0, 1.0),
@@ -56,10 +86,6 @@ class StateEncoder:
             np.clip(moment_error[0] / cfg.moment_error_max, -1.0, 1.0),
             np.clip(moment_error[1] / cfg.moment_error_max, -1.0, 1.0),
             np.clip(moment_error[2] / cfg.moment_error_max, -1.0, 1.0),
-            env.parameter_adapter.normalized_delta(env.current_param_state, "gain_delta"),
-            env.parameter_adapter.normalized_delta(env.current_param_state, "integral_delta"),
-            env.parameter_adapter.normalized_delta(env.current_param_state, "A_a_eta_delta"),
-            env.parameter_adapter.normalized_delta(env.current_param_state, "B_a_eta_delta"),
-            env.parameter_adapter.normalized_delta(env.current_param_state, "M_a_eta_delta"),
+            *parameter_values,
         ]
         return np.nan_to_num(np.asarray(state_values, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0)
