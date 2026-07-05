@@ -7,7 +7,7 @@ from typing import Mapping
 
 import torch
 
-from hsv_rl.control.config import BASE_CONTROLLER_PARAMS, DEFAULT_PARAM_SCALES
+from hsv_rl.control.config import BASE_CONTROLLER_PARAMS, CONTROLLER_PARAMETER_ORDER, DEFAULT_PARAM_SCALES
 from hsv_rl.core.batched_params import BatchedVehicleParams
 from hsv_rl.core.batched_state import BatchedVehicleState
 from hsv_rl.physics.aerodynamics_torch import coefficients_six_dof_fand_m_torch
@@ -126,6 +126,19 @@ def default_batched_controller_params(
 ) -> BatchedControllerParams:
     template = torch.zeros(num_envs, device=device, dtype=dtype)
     state = parameter_state or DEFAULT_PARAM_SCALES
+    if all(key in state for key in CONTROLLER_PARAMETER_ORDER):
+        return BatchedControllerParams(
+            A_a=_as_tensor(state["A_a"], template),
+            B_a=_as_tensor(state["B_a"], template),
+            M_a=_as_tensor(state["M_a"], template),
+            A_aL=_as_tensor(state["A_aL"], template),
+            B_aL=_as_tensor(state["B_aL"], template),
+            M_aL=_as_tensor(state["M_aL"], template),
+            A_a_eta=_as_tensor(state["A_a_eta"], template),
+            B_a_eta=_as_tensor(state["B_a_eta"], template),
+            M_a_eta=_as_tensor(state["M_a_eta"], template),
+        )
+
     gain_scale = _as_tensor(state.get("gain_scale", DEFAULT_PARAM_SCALES["gain_scale"]), template)
     integral_scale = _as_tensor(state.get("integral_scale", DEFAULT_PARAM_SCALES["integral_scale"]), template)
     return BatchedControllerParams(

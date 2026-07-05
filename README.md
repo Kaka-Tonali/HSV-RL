@@ -272,20 +272,57 @@ episode `success` column and from the formal evaluator output under
 
 ## PPO
 
-PPO remains available for controller-parameter adaptation:
+PPO remains a scheduler for SMC controller parameters; it does not directly
+emit surface commands. Select the parameter interface with
+`parameter_action_mode`:
+
+| Mode | Dimensions | Meaning | Typical use |
+|---|---:|---|---|
+| `delta` | `action_dim: 5`, `state_dim: 20` | Emits bounded `gain_delta`, `integral_delta`, and three `eta_delta` values around the baseline parameters. | Default compatibility mode for smoke runs, CPU single-env checks, and conservative comparisons. |
+| `direct` | `action_dim: 5`, `state_dim: 20` | Emits compact parameters `gain_scale`, `integral_scale`, `A_a_eta`, `B_a_eta`, and `M_a_eta`; the six main gains are still generated from base parameters and scales. | Direct scale-parameter experiment using `direct_stage2_mixed_gpu.yaml`. |
+| `full_direct` | `action_dim: 9`, `state_dim: 24` | Emits the concrete SMC parameters `A_a/B_a/M_a/A_aL/B_aL/M_aL/A_a_eta/B_a_eta/M_a_eta`. The six main gains use `[0.1, 10.0]`; the three `eta` values use `[0.06, 0.10]`. | Wide-range true-parameter exploration added for the full direct PPO experiment. |
+
+So PPO is a controller-parameter scheduling baseline, not a SAC/TD3-style
+direct surface-command policy.
+
+The default `train.yaml`, `eval.yaml`, `both.yaml`, and `smoke.yaml` configs use
+`delta` mode:
 
 ```bash
+hsv_rl ppo --config experiments/configs/ppo/smoke.yaml
 hsv_rl ppo --config experiments/configs/ppo/train.yaml
 hsv_rl ppo --config experiments/configs/ppo/eval.yaml
 hsv_rl ppo --config experiments/configs/ppo/both.yaml
 ```
 
-Use `experiments/configs/ppo/smoke.yaml` before long runs.
+Use the 5-D direct scale interface with:
 
-PPO actions update bounded deltas for SMC controller parameters such as
-`gain_delta`, `integral_delta`, `A_a_eta_delta`, `B_a_eta_delta`, and
-`M_a_eta_delta`. PPO is therefore a controller-parameter adaptation baseline,
-not a direct surface-command policy.
+```bash
+hsv_rl ppo --config experiments/configs/ppo/direct_stage2_gpu.yaml
+```
+
+Use the 9-D concrete SMC parameter interface with:
+
+```bash
+hsv_rl ppo --config experiments/configs/ppo/full_direct_stage2_gpu.yaml
+```
+
+When writing a custom PPO YAML, keep the training and evaluation parameter mode,
+state dimension, and action dimension aligned. `full_direct` needs at least:
+
+```yaml
+training:
+  parameter_action_mode: full_direct
+  action_dim: 9
+  state_dim: 24
+evaluation:
+  parameter_action_mode: full_direct
+  action_dim: 9
+  state_dim: 24
+```
+
+Before long runs, use a small smoke run to check training checkpoints,
+evaluation, and CSV logging.
 
 ## TD3 Residual Control
 

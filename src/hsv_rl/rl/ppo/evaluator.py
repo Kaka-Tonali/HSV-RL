@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 
@@ -21,6 +21,10 @@ class PPOEvaluationConfig:
     state_dim: int = 20
     action_dim: int = 5
     hidden_dim: int = 256
+    parameter_action_mode: Literal["delta", "direct", "full_direct"] = "delta"
+    use_baseline_comparison: bool = True
+    terminate_on_success: bool = False
+    parameter_penalty_weight: float = 0.08
 
 
 class PPOEvaluator(BaseEvaluator):
@@ -36,11 +40,26 @@ class PPOEvaluator(BaseEvaluator):
             max_rl_steps=self._max_rl_steps(config),
             deterministic=config.deterministic,
             total_training_episodes=12000,
+            use_baseline_comparison=config.use_baseline_comparison,
+            parameter_action_mode=config.parameter_action_mode,
             results_dir=config.results_dir,
-            terminate_on_success=False,
+            terminate_on_success=config.terminate_on_success,
+            parameter_penalty_weight=config.parameter_penalty_weight,
         )
 
     def create_agent(self, config: PPOEvaluationConfig) -> PPOAgent:
+        expected_state_dim = int(getattr(self.env, "state_dim", config.state_dim))
+        expected_action_dim = int(getattr(self.env, "action_dim", config.action_dim))
+        if int(config.state_dim) != expected_state_dim:
+            raise ValueError(
+                f"state_dim={config.state_dim} does not match {config.parameter_action_mode} "
+                f"environment state_dim={expected_state_dim}"
+            )
+        if int(config.action_dim) != expected_action_dim:
+            raise ValueError(
+                f"action_dim={config.action_dim} does not match {config.parameter_action_mode} "
+                f"environment action_dim={expected_action_dim}"
+            )
         return PPOAgent(config.state_dim, config.action_dim, hidden_dim=config.hidden_dim)
 
     def select_eval_action(self, state: np.ndarray) -> tuple[np.ndarray, float, float]:

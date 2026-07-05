@@ -24,6 +24,7 @@ class TrainingConfig:
     max_rl_steps: int = 200
     batch_size: int = 256
     rollout_steps: int = 4096
+    rollout_steps_per_env: int = 32
     state_dim: int = 20
     action_dim: int = 5
     hidden_dim: int = 256
@@ -35,6 +36,19 @@ class TrainingConfig:
     entropy_coef: float = 0.005
     ppo_epochs: int = 10
     deterministic: bool = False
+    parameter_action_mode: Literal["delta", "direct", "full_direct"] = "delta"
+    env_backend: Literal["cpu_single", "gpu_batch"] = "cpu_single"
+    num_envs: int = 1
+    device: str | None = None
+    scenario_mode: str = "stage2"
+    use_baseline_comparison: bool = True
+    action_smoothing: float = 0.0
+    use_actuator_model: bool = False
+    actuator_tau: float = 0.08
+    delta_rate_limit_deg_s: float = 120.0
+    success_delta_rate_limit_deg_s: float = 5.0
+    terminate_on_success: bool = True
+    parameter_penalty_weight: float = 0.08
 
 
 @dataclass
@@ -43,7 +57,13 @@ class EvaluationConfig:
     deterministic: bool = True
     max_rl_steps: int = 200
     duration_s: float | None = 30.0
+    state_dim: int = 20
+    action_dim: int = 5
     hidden_dim: int = 256
+    parameter_action_mode: Literal["delta", "direct", "full_direct"] = "delta"
+    use_baseline_comparison: bool = True
+    terminate_on_success: bool = False
+    parameter_penalty_weight: float = 0.08
 
 
 @dataclass
@@ -104,6 +124,7 @@ def build_training_config(config: MainConfig) -> PPOTrainingConfig:
         max_rl_steps=config.training.max_rl_steps,
         batch_size=config.training.batch_size,
         rollout_steps=config.training.rollout_steps,
+        rollout_steps_per_env=config.training.rollout_steps_per_env,
         state_dim=config.training.state_dim,
         action_dim=config.training.action_dim,
         hidden_dim=config.training.hidden_dim,
@@ -115,6 +136,19 @@ def build_training_config(config: MainConfig) -> PPOTrainingConfig:
         entropy_coef=config.training.entropy_coef,
         ppo_epochs=config.training.ppo_epochs,
         deterministic=config.training.deterministic,
+        parameter_action_mode=config.training.parameter_action_mode,
+        env_backend=config.training.env_backend,
+        num_envs=config.training.num_envs,
+        device=config.training.device,
+        scenario_mode=config.training.scenario_mode,
+        use_baseline_comparison=config.training.use_baseline_comparison,
+        action_smoothing=config.training.action_smoothing,
+        use_actuator_model=config.training.use_actuator_model,
+        actuator_tau=config.training.actuator_tau,
+        delta_rate_limit_deg_s=config.training.delta_rate_limit_deg_s,
+        success_delta_rate_limit_deg_s=config.training.success_delta_rate_limit_deg_s,
+        terminate_on_success=config.training.terminate_on_success,
+        parameter_penalty_weight=config.training.parameter_penalty_weight,
         model_dir=config.paths.model_dir,
         results_dir=config.paths.results_dir,
         save_interval=config.save_interval,
@@ -125,9 +159,22 @@ def build_training_config(config: MainConfig) -> PPOTrainingConfig:
 
 
 def build_evaluation_config(config: MainConfig) -> PPOEvaluationConfig:
+    state_dim = config.evaluation.state_dim
+    action_dim = config.evaluation.action_dim
     hidden_dim = config.evaluation.hidden_dim
+    if config.mode == "both" and state_dim == EvaluationConfig.state_dim:
+        state_dim = config.training.state_dim
+    if config.mode == "both" and action_dim == EvaluationConfig.action_dim:
+        action_dim = config.training.action_dim
     if config.mode == "both" and hidden_dim == EvaluationConfig.hidden_dim:
         hidden_dim = config.training.hidden_dim
+    parameter_action_mode = config.evaluation.parameter_action_mode
+    use_baseline_comparison = config.evaluation.use_baseline_comparison
+    parameter_penalty_weight = config.evaluation.parameter_penalty_weight
+    if config.mode == "both" and parameter_action_mode == EvaluationConfig.parameter_action_mode:
+        parameter_action_mode = config.training.parameter_action_mode
+        use_baseline_comparison = config.training.use_baseline_comparison
+        parameter_penalty_weight = config.training.parameter_penalty_weight
     return PPOEvaluationConfig(
         model_dir=config.paths.model_dir,
         num_episodes=config.evaluation.num_episodes,
@@ -135,7 +182,13 @@ def build_evaluation_config(config: MainConfig) -> PPOEvaluationConfig:
         max_rl_steps=config.evaluation.max_rl_steps,
         duration_s=config.evaluation.duration_s,
         results_dir=config.paths.eval_dir,
+        state_dim=state_dim,
+        action_dim=action_dim,
         hidden_dim=hidden_dim,
+        parameter_action_mode=parameter_action_mode,
+        use_baseline_comparison=use_baseline_comparison,
+        terminate_on_success=config.evaluation.terminate_on_success,
+        parameter_penalty_weight=parameter_penalty_weight,
     )
 
 

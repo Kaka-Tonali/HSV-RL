@@ -251,17 +251,52 @@ evaluation/sac/<run_name>/
 
 ## PPO
 
-PPO 仍可用于控制器参数自适应：
+PPO 仍用于 SMC 控制器参数调度，不直接输出舵面指令。当前通过
+`parameter_action_mode` 选择三种参数控制模式：
+
+| 模式 | 维度 | 含义 | 典型用途 |
+|---|---:|---|---|
+| `delta` | `action_dim: 5`, `state_dim: 20` | 输出 `gain_delta`、`integral_delta` 和三个 `eta_delta`，在基准参数附近做有界增量调整。 | 默认兼容模式，适合 smoke、CPU 单环境检查和保守对照。 |
+| `direct` | `action_dim: 5`, `state_dim: 20` | 直接输出紧凑参数 `gain_scale`、`integral_scale`、`A_a_eta`、`B_a_eta`、`M_a_eta`；六个主增益仍由 base 参数和 scale 生成。 | scale 路线的直接参数实验，使用已有 `direct_stage2_mixed_gpu.yaml`。 |
+| `full_direct` | `action_dim: 9`, `state_dim: 24` | 直接输出真实 SMC 参数 `A_a/B_a/M_a/A_aL/B_aL/M_aL/A_a_eta/B_a_eta/M_a_eta`。六个主增益范围为 `[0.1, 10.0]`，三个 `eta` 范围为 `[0.06, 0.10]`。 | 本轮新增的宽范围真实参数探索实验。 |
+
+因此这里的 PPO 是控制器参数调度基线，不是 SAC/TD3 那种直接舵面控制策略。
+
+默认 `train.yaml`、`eval.yaml`、`both.yaml` 和 `smoke.yaml` 走 `delta` 模式：
 
 ```bash
+hsv_rl ppo --config experiments/configs/ppo/smoke.yaml
 hsv_rl ppo --config experiments/configs/ppo/train.yaml
 hsv_rl ppo --config experiments/configs/ppo/eval.yaml
 hsv_rl ppo --config experiments/configs/ppo/both.yaml
 ```
 
-长实验前建议先运行 `experiments/configs/ppo/smoke.yaml`。
+5 维 scale 直接控制使用：
 
-PPO 动作会更新 SMC 控制器参数的有界增量，例如 `gain_delta`、`integral_delta`、`A_a_eta_delta`、`B_a_eta_delta` 和 `M_a_eta_delta`。因此这里的 PPO 是控制器参数自适应基线，不是直接舵面控制策略。
+```bash
+hsv_rl ppo --config experiments/configs/ppo/direct_stage2_gpu.yaml
+```
+
+9 维真实 SMC 参数直接控制使用：
+
+```bash
+hsv_rl ppo --config experiments/configs/ppo/full_direct_stage2_gpu.yaml
+```
+
+自定义 PPO YAML 时，`training` 和 `evaluation` 的参数模式、状态维度、动作维度必须一致；`full_direct` 至少需要：
+
+```yaml
+training:
+  parameter_action_mode: full_direct
+  action_dim: 9
+  state_dim: 24
+evaluation:
+  parameter_action_mode: full_direct
+  action_dim: 9
+  state_dim: 24
+```
+
+长实验前建议先运行小规模 smoke，确认训练 checkpoint、评估和 CSV 记录链路正常。
 
 ## TD3 残差控制
 
