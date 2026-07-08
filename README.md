@@ -8,8 +8,8 @@ HSV-RL is organized as a reusable Python package for four related workflows:
 
 - sliding-mode control (SMC) with control allocation as the classical baseline;
 - PPO-based adaptation of controller parameters;
-- SAC-based direct elevator/aileron/rudder command learning;
-- TD3 residual learning on top of the SMC command.
+- TD3 residual learning on top of the SMC command;
+- SAC-based direct elevator/aileron/rudder command learning.
 
 The runtime package is under `src/hsv_rl`. Experiment entrypoints and YAML
 configs are under `experiments`.
@@ -44,11 +44,11 @@ Run short smoke checks:
 ```bash
 hsv_rl smc --config experiments/configs/smc/smoke.yaml
 hsv_rl ppo --config experiments/configs/ppo/smoke.yaml
-hsv_rl sac --config experiments/configs/sac/smoke.yaml
 hsv_rl td3 --config experiments/configs/td3/residual_smoke_gpu.yaml
+hsv_rl sac --config experiments/configs/sac/smoke.yaml
 ```
 
-The PPO/SAC/TD3 smoke YAMLs are intentionally short `mode: train` checks. They
+The PPO/TD3/SAC smoke YAMLs are intentionally short `mode: train` checks. They
 verify training, checkpoint, and training-report output paths, but they do not
 run formal evaluation unless you override the mode or use a `mode: both` /
 `mode: evaluate` config.
@@ -90,11 +90,11 @@ and GPU implementations are separated by runtime needs:
 CPU evaluation / CPU single-env training:
   BaseHSVControlEnv
     -> DirectSurfaceControlEnv
-    -> SACControlEnv or ResidualTD3ControlEnv
+    -> ResidualTD3ControlEnv or SACControlEnv
 
 GPU batch training:
   BatchedTrackingEnvBase
-    -> BatchedSACDirectEnv or BatchedResidualTD3Env
+    -> BatchedResidualTD3Env or BatchedSACDirectEnv
 ```
 
 The CPU path keeps full trajectory history, SMC baseline replay, abnormal
@@ -104,11 +104,12 @@ training. Scenario sampling, reward terms, state encoding, success gates, and
 termination semantics should stay aligned between `rl/base_env` and
 `rl/torch_env`.
 
-SAC directly outputs normalized elevator, aileron, and rudder commands. TD3
-uses the same tracking task but applies a learned residual on top of the SMC
-surface command. Current SAC observations are 22-D. TD3 observations are 25-D
-when `include_smc_delta_in_obs: true`, because the previewed SMC command is
-added to the SAC-style tracking observation.
+TD3 uses the shared tracking task but applies a learned residual on top of the
+SMC surface command. SAC uses the same direct-surface task as a fully learned
+end-to-end controller and directly outputs normalized elevator, aileron, and
+rudder commands. TD3 observations are 25-D when
+`include_smc_delta_in_obs: true`, because the previewed SMC command is appended
+to the 22-D direct-surface tracking observation used by SAC.
 
 ## Repository Layout
 
@@ -118,12 +119,12 @@ HSV-RL/
     configs/
       smc/          SMC simulation configs
       ppo/          PPO train/evaluate configs
-      sac/          SAC train/evaluate configs
       td3/          TD3 residual train/evaluate configs
+      sac/          SAC train/evaluate configs
     main_smc.py     SMC experiment entrypoint
     main_ppo.py     PPO experiment entrypoint
-    main_sac.py     SAC experiment entrypoint
     main_td3.py     TD3 residual experiment entrypoint
+    main_sac.py     SAC experiment entrypoint
   src/hsv_rl/
     core/           state, command, units, and vehicle parameters
     physics/        NumPy/Torch atmosphere, aerodynamics, dynamics, integrators
@@ -133,8 +134,8 @@ HSV-RL/
       base_env/     shared CPU env base, direct-surface task, evaluator base
       ppo/          PPO environment, agent, trainer, evaluator
       torch_env/    shared torch-native batch env base, config, reward, scenarios
-      sac/          SAC action layer, batched env, agent, trainer, evaluator
       td3/          TD3 residual layer, batched env, agent, trainer, evaluator
+      sac/          SAC action layer, batched env, agent, trainer, evaluator
     plotting/       report and figure generation
   main.py           legacy root dispatcher
 ```
@@ -176,6 +177,106 @@ results/smc/<run_name>/
   summary.csv
   figures/
 ```
+
+## PPO
+
+PPO remains a scheduler for SMC controller parameters; it does not directly
+emit surface commands. Select the parameter interface with
+`parameter_action_mode`:
+
+| Mode | Dimensions | Meaning | Typical use |
+|---|---:|---|---|
+| `delta` | `action_dim: 5`, `state_dim: 20` | Emits bounded `gain_delta`, `integral_delta`, and three `eta_delta` values around the baseline parameters. | Default compatibility mode for smoke runs, CPU single-env checks, and conservative comparisons. |
+| `direct` | `action_dim: 5`, `state_dim: 20` | Emits compact parameters `gain_scale`, `integral_scale`, `A_a_eta`, `B_a_eta`, and `M_a_eta`; the six main gains are still generated from base parameters and scales. | Direct scale-parameter experiment using `direct_stage2_gpu.yaml`. |
+| `full_direct` | `action_dim: 9`, `state_dim: 24` | Emits the concrete SMC parameters `A_a/B_a/M_a/A_aL/B_aL/M_aL/A_a_eta/B_a_eta/M_a_eta`. The six main gains use `[0.1, 10.0]`; the three `eta` values use `[0.06, 0.10]`. | Wide-range true-parameter exploration added for the full direct PPO experiment. |
+
+So PPO is a controller-parameter scheduling baseline, not a TD3/SAC-style
+direct surface-command policy.
+
+The default `train.yaml`, `eval.yaml`, `both.yaml`, and `smoke.yaml` configs use
+`delta` mode:
+
+```bash
+hsv_rl ppo --config experiments/configs/ppo/smoke.yaml
+hsv_rl ppo --config experiments/configs/ppo/train.yaml
+hsv_rl ppo --config experiments/configs/ppo/eval.yaml
+hsv_rl ppo --config experiments/configs/ppo/both.yaml
+```
+
+Use the 5-D direct scale interface with:
+
+```bash
+hsv_rl ppo --config experiments/configs/ppo/direct_stage2_gpu.yaml
+```
+
+Use the 9-D concrete SMC parameter interface with:
+
+```bash
+hsv_rl ppo --config experiments/configs/ppo/full_direct_stage2_gpu.yaml
+```
+
+When writing a custom PPO YAML, keep the training and evaluation parameter mode,
+state dimension, and action dimension aligned. `full_direct` needs at least:
+
+```yaml
+training:
+  parameter_action_mode: full_direct
+  action_dim: 9
+  state_dim: 24
+evaluation:
+  parameter_action_mode: full_direct
+  action_dim: 9
+  state_dim: 24
+```
+
+Before long runs, use a small smoke run to check training checkpoints,
+evaluation, and CSV logging.
+
+## TD3 Residual Control
+
+TD3 residual experiments use the same root entrypoint:
+
+```bash
+hsv_rl td3 --config experiments/configs/td3/residual_stage2.yaml
+hsv_rl td3 --config experiments/configs/td3/residual_stage2_mixed.yaml
+```
+
+Use `experiments/configs/td3/residual_smoke_gpu.yaml` for a short train-only
+GPU-batch sanity check.
+
+TD3 action semantics:
+
+- The policy outputs a normalized residual `[delta_e, delta_a, delta_r]`.
+- The environment scales it by `residual_limit_deg` and adds it to the current SMC surface command.
+- `fixed_lambda` controls the residual blending coefficient.
+- `include_smc_delta_in_obs: true` appends the previewed SMC command to the observation.
+- Training and evaluation CSVs include residual metrics such as `residual_norm`, `delta_smc_norm`, and `residual_to_smc_ratio`.
+
+Important TD3 config fields:
+
+```yaml
+mode: both
+paths:
+  run_name: residual_td3_stage2_mixed
+training:
+  env_backend: gpu_batch
+  num_envs: 4096
+  batch_size: 4096
+  updates_per_vector_step: 32
+  scenario_mode: stage2_mixed
+  residual_limit_deg: [20.0, 20.0, 20.0]
+  fixed_lambda: 1.0
+  include_smc_delta_in_obs: true
+  use_actuator_model: true
+  delta_rate_limit_deg_s: 180.0
+  success_delta_rate_limit_deg_s: 30.0
+  eval_freq: 1000
+```
+
+TD3 uses the same output layout as SAC, under `results/td3`, `models/td3`, and
+`evaluation/td3`. When `training.eval_freq` is positive, periodic deterministic
+CPU evaluation rows are written into `training_data.csv` under
+`deterministic_eval_*` columns and summarized in `training_summary.csv`.
 
 ## SAC Direct Control
 
@@ -270,109 +371,9 @@ under the `deterministic_eval_*` columns and summarized in
 episode `success` column and from the formal evaluator output under
 `evaluation/sac/<run_name>/`.
 
-## PPO
-
-PPO remains a scheduler for SMC controller parameters; it does not directly
-emit surface commands. Select the parameter interface with
-`parameter_action_mode`:
-
-| Mode | Dimensions | Meaning | Typical use |
-|---|---:|---|---|
-| `delta` | `action_dim: 5`, `state_dim: 20` | Emits bounded `gain_delta`, `integral_delta`, and three `eta_delta` values around the baseline parameters. | Default compatibility mode for smoke runs, CPU single-env checks, and conservative comparisons. |
-| `direct` | `action_dim: 5`, `state_dim: 20` | Emits compact parameters `gain_scale`, `integral_scale`, `A_a_eta`, `B_a_eta`, and `M_a_eta`; the six main gains are still generated from base parameters and scales. | Direct scale-parameter experiment using `direct_stage2_mixed_gpu.yaml`. |
-| `full_direct` | `action_dim: 9`, `state_dim: 24` | Emits the concrete SMC parameters `A_a/B_a/M_a/A_aL/B_aL/M_aL/A_a_eta/B_a_eta/M_a_eta`. The six main gains use `[0.1, 10.0]`; the three `eta` values use `[0.06, 0.10]`. | Wide-range true-parameter exploration added for the full direct PPO experiment. |
-
-So PPO is a controller-parameter scheduling baseline, not a SAC/TD3-style
-direct surface-command policy.
-
-The default `train.yaml`, `eval.yaml`, `both.yaml`, and `smoke.yaml` configs use
-`delta` mode:
-
-```bash
-hsv_rl ppo --config experiments/configs/ppo/smoke.yaml
-hsv_rl ppo --config experiments/configs/ppo/train.yaml
-hsv_rl ppo --config experiments/configs/ppo/eval.yaml
-hsv_rl ppo --config experiments/configs/ppo/both.yaml
-```
-
-Use the 5-D direct scale interface with:
-
-```bash
-hsv_rl ppo --config experiments/configs/ppo/direct_stage2_gpu.yaml
-```
-
-Use the 9-D concrete SMC parameter interface with:
-
-```bash
-hsv_rl ppo --config experiments/configs/ppo/full_direct_stage2_gpu.yaml
-```
-
-When writing a custom PPO YAML, keep the training and evaluation parameter mode,
-state dimension, and action dimension aligned. `full_direct` needs at least:
-
-```yaml
-training:
-  parameter_action_mode: full_direct
-  action_dim: 9
-  state_dim: 24
-evaluation:
-  parameter_action_mode: full_direct
-  action_dim: 9
-  state_dim: 24
-```
-
-Before long runs, use a small smoke run to check training checkpoints,
-evaluation, and CSV logging.
-
-## TD3 Residual Control
-
-TD3 residual experiments use the same root entrypoint:
-
-```bash
-hsv_rl td3 --config experiments/configs/td3/residual_stage2.yaml
-hsv_rl td3 --config experiments/configs/td3/residual_stage2_mixed.yaml
-```
-
-Use `experiments/configs/td3/residual_smoke_gpu.yaml` for a short train-only
-GPU-batch sanity check.
-
-TD3 action semantics:
-
-- The policy outputs a normalized residual `[delta_e, delta_a, delta_r]`.
-- The environment scales it by `residual_limit_deg` and adds it to the current SMC surface command.
-- `fixed_lambda` controls the residual blending coefficient.
-- `include_smc_delta_in_obs: true` appends the previewed SMC command to the observation.
-- Training and evaluation CSVs include residual metrics such as `residual_norm`, `delta_smc_norm`, and `residual_to_smc_ratio`.
-
-Important TD3 config fields:
-
-```yaml
-mode: both
-paths:
-  run_name: residual_td3_stage2_mixed
-training:
-  env_backend: gpu_batch
-  num_envs: 4096
-  batch_size: 4096
-  updates_per_vector_step: 32
-  scenario_mode: stage2_mixed
-  residual_limit_deg: [20.0, 20.0, 20.0]
-  fixed_lambda: 1.0
-  include_smc_delta_in_obs: true
-  use_actuator_model: true
-  delta_rate_limit_deg_s: 180.0
-  success_delta_rate_limit_deg_s: 30.0
-  eval_freq: 1000
-```
-
-TD3 uses the same output layout as SAC, under `results/td3`, `models/td3`, and
-`evaluation/td3`. When `training.eval_freq` is positive, periodic deterministic
-CPU evaluation rows are written into `training_data.csv` under
-`deterministic_eval_*` columns and summarized in `training_summary.csv`.
-
 ## GPU-batch Sizing Guide
 
-The SAC and TD3 `gpu_batch` backends keep the vectorized environment, replay
+The TD3 and SAC `gpu_batch` backends keep the vectorized environment, replay
 buffer, sampled minibatches, and network updates on the torch device. The
 current official large-batch configs use approximately this update intensity:
 
@@ -396,7 +397,7 @@ A practical range is 300 to 1000 vector steps. For `stage2_mixed`, start around
 400 to 600. Very large replay buffers keep early off-policy samples alive for a
 long time and may hurt critic quality or final checkpoints.
 
-The table below targets SAC/TD3 `gpu_batch` training with `hidden_dim: 256` and
+The table below targets TD3/SAC `gpu_batch` training with `hidden_dim: 256` and
 `max_rl_steps: 400`. The VRAM estimates include typical PyTorch CUDA context
 and caching overhead. `num_episodes` means completed episodes, not gradient
 steps. For strict comparisons against the official configs, keep the official
@@ -421,9 +422,9 @@ after training is stable and longer history is useful. A replay window above
 
 - Add new SMC gain schedules in `src/hsv_rl/control/config.py` or by passing controller parameter states.
 - Add or change direct-surface scenarios in both `src/hsv_rl/rl/base_env/direct_surface_env.py` and `src/hsv_rl/rl/torch_env/scenarios.py`.
-- Keep CPU/GPU direct-surface reward and success behavior aligned between `src/hsv_rl/rl/base_env/direct_surface_env.py`, `src/hsv_rl/rl/torch_env/reward.py`, and the SAC/TD3 batched envs.
-- Add SAC-specific action semantics in `src/hsv_rl/rl/sac/env.py` and `src/hsv_rl/rl/sac/batched_env.py`.
+- Keep CPU/GPU direct-surface reward and success behavior aligned between `src/hsv_rl/rl/base_env/direct_surface_env.py`, `src/hsv_rl/rl/torch_env/reward.py`, and the TD3/SAC batched envs.
 - Add TD3 residual semantics in `src/hsv_rl/rl/td3/env.py` and `src/hsv_rl/rl/td3/batched_env.py`.
+- Add SAC-specific action semantics in `src/hsv_rl/rl/sac/env.py` and `src/hsv_rl/rl/sac/batched_env.py`.
 - Add new plots or summaries under `src/hsv_rl/plotting`.
 
 
@@ -447,4 +448,4 @@ for `success_rate_last_100`, `divergence_rate_last_100`,
 
 ## License
 
-This project is licensed under the MIT License. See `LICENSE` for details.
+This project is released under the MIT License with project-specific research, simulation, and safety notices. See `LICENSE` for details.

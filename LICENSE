@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 Ziyuan Gao
+Copyright (c) 2026 Ziyuan Gao and contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +19,25 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Project Notices
+
+The notices below clarify the project scope and do not replace or narrow the
+MIT permission grant above.
+
+HSV-RL implements hypersonic vehicle control simulation and reinforcement-
+learning experiments. It is intended for research, education, and offline
+simulation.
+
+The Software is not flight-control, aerospace-certification, safety-critical,
+or operational guidance software. Results, trained policies, generated models,
+figures, and reports are experimental artifacts and must be independently
+validated before any engineering, operational, or publication use.
+
+This license covers the source code in this repository unless a file states
+otherwise. Third-party dependencies, datasets, external models, and generated
+artifacts may be subject to their own licenses or usage terms.
+
+Users are responsible for complying with applicable laws, institutional
+policies, export-control rules, and safety requirements when using or extending
+this project.
